@@ -364,8 +364,10 @@ function setupFpDownload() {
  */
 function setupDidDownload() {
   setDownloadHandler(downloadDID);
-  document.getElementById("dl-modal-title").textContent =
-    __("dl.title", "Download") + " — DID";
+  document.getElementById("dl-modal-title").textContent = __(
+    "simple.did_dl_btn",
+    "📥 Download DID",
+  );
 }
 
 /**
