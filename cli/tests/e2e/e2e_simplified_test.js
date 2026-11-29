@@ -360,4 +360,117 @@ describe("E2E — Simplified Mode (Wizard)", () => {
     await stopCoverage(page, "simple-pixel-timestamp");
     await ctx.close();
   });
+
+  it("should download the fingerprint and DID reports from the done step", async () => {
+    const ctx = await browser.newContext({ acceptDownloads: true });
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(120000);
+    const errors = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    await page.goto(BASE, { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(1500);
+
+    await page.evaluate(() => {
+      if (typeof setMode === "function") setMode("simplified");
+    });
+    await page.waitForTimeout(400);
+
+    // Build a real fingerprint and a real DID signature so the Done step has
+    // the results its download handlers expect.
+    await page.evaluate(async (b64) => {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      window.simpleFile = new File([bytes], "testimg.png", {
+        type: "image/png",
+      });
+      window.simpleType = "image";
+      window.simpleUserInfo = { name: "E2E" };
+      await window.simpleEnsureSection("fingerprint");
+      const fp = await window.fastFingerprint(window.simpleFile);
+      window.simpleResults.fingerprint = true;
+      window.simpleResults.fpResult = fp;
+      window.setResult("fpResult", fp);
+      await window.simpleEnsureSection("did");
+      const kp = await window.didGenerateKeypair("Ed25519");
+      window.didStoreKeys(kp.did, kp.privJwk, kp.algorithm);
+      const sig = await window.didSign(kp, JSON.stringify(fp.hashes || {}));
+      window.simpleResults.didSig = {
+        did: kp.did,
+        algorithm: kp.algorithm,
+        signature: window.didSigToBase64(sig),
+        signedData: "fingerprint_hashes",
+        timestamp: new Date().toISOString(),
+      };
+      window.simpleResults.didIdentity = kp.did;
+      window.renderDone(document.getElementById("simpleBody"));
+    }, PNG_BUF.toString("base64"));
+    await page.waitForTimeout(300);
+
+    const handlers = await page.evaluate(() =>
+      Array.from(document.querySelectorAll("#simpleBody button"))
+        .map((b) => b.getAttribute("onclick") || "")
+        .filter((h) => h.indexOf("simpleDownload") === 0),
+    );
+    assert.ok(
+      handlers.includes("simpleDownloadFingerprint()"),
+      "Done step should offer the fingerprint report",
+    );
+    assert.ok(
+      handlers.includes("simpleDownloadDID()"),
+      "Done step should offer the DID report",
+    );
+
+    const openReport = async (handler) => {
+      await page.evaluate((name) => {
+        const btn = Array.from(
+          document.querySelectorAll("#simpleBody button"),
+        ).find((b) => (b.getAttribute("onclick") || "") === name + "()");
+        if (!btn) throw new Error("missing " + name);
+        btn.click();
+      }, handler);
+      await page.waitForFunction(
+        () => document.getElementById("dl-modal").classList.contains("open"),
+        null,
+        { timeout: 60000 },
+      );
+      const title = await page.evaluate(
+        () => document.getElementById("dl-modal-title").textContent,
+      );
+      const download = page.waitForEvent("download", { timeout: 60000 });
+      await page.evaluate(() => {
+        const btn = Array.from(
+          document.querySelectorAll("#dl-modal .dl-option"),
+        ).find((b) => /JSON/.test(b.textContent || ""));
+        if (!btn) throw new Error("missing JSON option");
+        btn.click();
+      });
+      return { title, download: await download };
+    };
+
+    const fp = await openReport("simpleDownloadFingerprint");
+    assert.match(
+      fp.download.suggestedFilename(),
+      /\.fingerprint\.json$/,
+      "Fingerprint report should download as JSON",
+    );
+
+    const did = await openReport("simpleDownloadDID");
+    assert.match(
+      did.download.suggestedFilename(),
+      /\.did\.json$/,
+      "DID report should download as JSON",
+    );
+    assert.ok(/DID/i.test(did.title), "DID modal should name the DID report");
+    assert.ok(
+      !/Fingerprint/i.test(did.title),
+      "DID modal should not reuse the fingerprint title",
+    );
+
+    const fatal = errors.filter(
+      (e) => !e.includes("404") && !e.includes("Failed to load"),
+    );
+    assert.equal(fatal.length, 0, "No fatal errors: " + fatal.join(", "));
+    await ctx.close();
+  });
 });

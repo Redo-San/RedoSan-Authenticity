@@ -364,9 +364,16 @@ function setupFpDownload() {
  */
 function setupDidDownload() {
   setDownloadHandler(downloadDID);
-  document.getElementById("dl-modal-title").textContent =
-    __("dl.title", "Download") + " — DID";
+  document.getElementById("dl-modal-title").textContent = __(
+    "simple.did_dl_btn",
+    "📥 Download DID",
+  );
 }
+
+// The Done step calls these through window from Style/simplified.js, which
+// ESLint cannot see from this file, so assign them explicitly.
+window.setupFpDownload = setupFpDownload;
+window.setupDidDownload = setupDidDownload;
 
 /**
  *
