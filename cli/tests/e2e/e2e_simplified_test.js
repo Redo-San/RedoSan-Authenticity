@@ -434,6 +434,18 @@ describe("E2E — Simplified Mode (Wizard)", () => {
         null,
         { timeout: 60000 },
       );
+      const modalVisible = await page.evaluate(() => {
+        const modal = document.getElementById("dl-modal");
+        const rect = modal.getBoundingClientRect();
+        for (let el = modal; el; el = el.parentElement) {
+          if (getComputedStyle(el).display === "none") return false;
+        }
+        return rect.width > 0 && rect.height > 0;
+      });
+      assert.ok(
+        modalVisible,
+        "The download modal must be visible in simplified mode",
+      );
       const title = await page.evaluate(
         () => document.getElementById("dl-modal-title").textContent,
       );
