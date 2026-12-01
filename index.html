@@ -2086,48 +2086,6 @@
           >Open full tool</a
         >
       </div>
-
-      <!-- Download Format Modal (outside #app so it works when #app is hidden in simplified mode) -->
-      <div
-        class="modal-overlay"
-        id="dl-modal"
-        onclick="if (event.target === this) closeDownloadModal();"
-      >
-        <div class="modal-box">
-          <div class="modal-close" onclick="closeDownloadModal()">&times;</div>
-          <h3 id="dl-modal-title">Download Report</h3>
-          <p
-            style="
-              color: var(--text-muted);
-              font-size: 0.85rem;
-              margin-bottom: 16px;
-            "
-            id="dl-modal-subtitle"
-          >
-            Choose a format:
-          </p>
-          <div class="dl-grid">
-            <button class="dl-option" onclick="downloadResult('json')">
-              <span class="dl-icon">{ }</span> JSON
-            </button>
-            <button class="dl-option" onclick="downloadResult('csv')">
-              <span class="dl-icon">#</span> CSV
-            </button>
-            <button class="dl-option" onclick="downloadResult('txt')">
-              <span class="dl-icon">©</span> TXT
-            </button>
-            <button class="dl-option" onclick="downloadResult('xml')">
-              <span class="dl-icon">&lt;/&gt;</span> XML
-            </button>
-            <button class="dl-option" onclick="downloadResult('pdf')">
-              <span class="dl-icon">📄</span> PDF
-            </button>
-            <button class="dl-option" onclick="downloadResult('doc')">
-              <span class="dl-icon">📑</span> DOCX
-            </button>
-          </div>
-        </div>
-      </div>
     </section>
     <footer id="mainFooter">
       <div class="footer-links">
@@ -2504,6 +2462,50 @@
           aria-label="Assistant chat input"
         ></textarea>
         <button class="ast-send-btn">➤</button>
+      </div>
+    </div>
+
+    <!-- Download Format Modal: a direct child of body so it stays visible in
+         every mode, including simplified mode where #app and the .page
+         sections are hidden. -->
+    <div
+      class="modal-overlay"
+      id="dl-modal"
+      onclick="if (event.target === this) closeDownloadModal();"
+    >
+      <div class="modal-box">
+        <div class="modal-close" onclick="closeDownloadModal()">&times;</div>
+        <h3 id="dl-modal-title">Download Report</h3>
+        <p
+          style="
+            color: var(--text-muted);
+            font-size: 0.85rem;
+            margin-bottom: 16px;
+          "
+          id="dl-modal-subtitle"
+        >
+          Choose a format:
+        </p>
+        <div class="dl-grid">
+          <button class="dl-option" onclick="downloadResult('json')">
+            <span class="dl-icon">{ }</span> JSON
+          </button>
+          <button class="dl-option" onclick="downloadResult('csv')">
+            <span class="dl-icon">#</span> CSV
+          </button>
+          <button class="dl-option" onclick="downloadResult('txt')">
+            <span class="dl-icon">©</span> TXT
+          </button>
+          <button class="dl-option" onclick="downloadResult('xml')">
+            <span class="dl-icon">&lt;/&gt;</span> XML
+          </button>
+          <button class="dl-option" onclick="downloadResult('pdf')">
+            <span class="dl-icon">📄</span> PDF
+          </button>
+          <button class="dl-option" onclick="downloadResult('doc')">
+            <span class="dl-icon">📑</span> DOCX
+          </button>
+        </div>
       </div>
     </div>
   </body>
