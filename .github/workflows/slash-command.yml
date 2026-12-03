@@ -4,9 +4,6 @@ on:
   issue_comment: # zizmor: ignore[dangerous-triggers] -- /ask is gated by an admin/write collaborator permission check; never checks out or executes untrusted code
     types: [created]
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
 permissions:
   contents: read
   issues: write
