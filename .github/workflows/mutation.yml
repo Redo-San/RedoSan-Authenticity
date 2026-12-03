@@ -27,9 +27,6 @@ on:
       - ".tools/Developer_Toolkit/stryker.conf.js"
       - "package.json"
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
 permissions:
   contents: read
 

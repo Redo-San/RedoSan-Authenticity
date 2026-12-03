@@ -4,9 +4,6 @@ on:
   pull_request:
     types: [opened, synchronize]
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
 permissions:
   pull-requests: write
 
@@ -75,20 +72,7 @@ jobs:
               }
             }
 
-            // ── 3. Workflow FORCE_JAVASCRIPT_ACTIONS_TO_NODE24 check ──
-            const wfDir = '.github/workflows';
-            const newWfs = changed.filter(f => f.startsWith(wfDir) && f.endsWith('.yml'));
-            for (const wf of newWfs) {
-              // deleted files are "changed" too; read() would return '' and
-              // report a bogus missing-env warning for a file that is gone
-              if (!fs.existsSync(wf)) continue;
-              const content = read(wf);
-              if (!content.includes('FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true')) {
-                warn(`CrossRef: \`${wf}\` missing \`FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true\``);
-              }
-            }
-
-            // ── 4. New page section → sidebar + card + navigation ──
+            // ── 3. New page section → sidebar + card + navigation ──
             if (changed.some(f => f === 'index.html')) {
               const html = read('index.html');
               const sections = [...html.matchAll(/id="page-([a-z-]+)"/g)].map(m => m[1]);

@@ -11,9 +11,6 @@ concurrency:
   group: ${{ github.repository }}-upptime
   cancel-in-progress: false
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
 permissions:
   contents: read
 
@@ -35,6 +32,19 @@ jobs:
             github.com:443
             objects.githubusercontent.com:443
             redo-san.github.io:443
+
+      # Self-heal the branch Upptime commits to. When `status` is missing (or was
+      # deleted), every scheduled run failed at checkout with git exit 1.
+      - name: Ensure status branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/${{ github.repository }}/branches/status" --silent 2>/dev/null; then
+            exit 0
+          fi
+          SHA=$(gh api "repos/${{ github.repository }}/git/ref/heads/main" --jq .object.sha)
+          gh api -X POST "repos/${{ github.repository }}/git/refs" \
+            -f ref="refs/heads/status" -f sha="$SHA"
 
       # main has a ruleset requiring PRs + status checks, so Upptime's direct
       # status commits must live on the unprotected `status` branch.

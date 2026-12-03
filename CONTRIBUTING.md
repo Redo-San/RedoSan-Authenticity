@@ -43,7 +43,7 @@ verification is script-level (`--check` plus the prepare gates).
 - All UI text must have i18n keys — check `Style/lang/` (8 languages) and `Style/i18n.js`
 - New `.js` files must be added to the whitelists in `sw.js` and `404.html`
 - New MPA pages need: `Style/pages/{name}/index.html` + sidebar link + entry in `Style/navigation.js` (and the search index when applicable)
-- New workflows need `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true`
+- JavaScript actions run on the runner's bundled Node 24; `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24` is obsolete and must not be added (it no longer affects runtime selection)
 - Avoid external dependencies; this project is 100% browser-based
 - Do not change line endings (CRLF) or run tools that reformat entire files — keep diffs minimal
 
