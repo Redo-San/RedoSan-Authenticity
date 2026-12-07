@@ -7,7 +7,7 @@
 # docker/nginx.conf rewrites the absolute /RedoSan-Authenticity/... URLs
 # (GitHub Pages base path) onto the same document root.
 
-FROM nginx:stable-alpine@sha256:0985e772fb9f729e6fa0980da05fca5d9c468e870eed43071545afa9d2e27d94
+FROM nginx:stable-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
 
 COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
 
