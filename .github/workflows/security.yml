@@ -31,7 +31,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: TruffleHog Scan
-        uses: trufflesecurity/trufflehog@5a3176fcddc07bed6ee62a84adb613091030b243
+        uses: trufflesecurity/trufflehog@bc2dac4e12867c05bcd727811a16e178516423f5
         with:
           path: ./
           base: ${{ github.event.repository.default_branch }}
