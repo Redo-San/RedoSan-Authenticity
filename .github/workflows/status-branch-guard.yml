@@ -32,7 +32,7 @@ jobs:
           body="$(cat <<'EOF'
           This pull request comes from the `status` branch, which Upptime writes automatically.
 
-          The branch holds generated monitoring data only: `README.md`, `.gitattributes`, `history/` and the `.github/workflows` placeholder. Its commits are not source changes, and merging it into `main` would overwrite the project README and line-ending rules.
+          The branch holds generated monitoring data only: `README.md`, `.gitattributes`, and `history/`. Its commits are not source changes, and merging it into `main` would overwrite the project README and line-ending rules.
 
           Nothing needs to be merged here. The generated files are published by the uptime workflow itself; close this pull request.
           EOF

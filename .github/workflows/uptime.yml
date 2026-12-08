@@ -61,9 +61,7 @@ jobs:
           git -C "$seed" fetch -q --depth=1 origin main
           git -C "$seed" checkout -q FETCH_HEAD -- .upptimerc.yml
           git -C "$seed" checkout -q --orphan status
-          mkdir -p "$seed/.github/workflows"
-          touch "$seed/.github/workflows/.gitkeep"
-          git -C "$seed" add .upptimerc.yml .github/workflows/.gitkeep
+          git -C "$seed" add .upptimerc.yml
           git -C "$seed" -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "chore(status): initialize generated data branch"
@@ -102,12 +100,12 @@ jobs:
           <!--live status--> **🟩 All systems operational**
           EOF
 
-      # Keep the data branch in step with main and valid for Upptime's summary
-      # code. Upptime reads `.github/workflows/` when it regenerates README.md,
-      # and an orphan branch has no such directory, so the first status change
-      # crashed with ENOENT before it could push. The README also drops the
-      # status-pages markers: the generated table links to graph/badge assets
-      # and HEAD on the default branch, none of which exist in this design.
+      # Keep the data branch in step with main. Upptime's summary code also
+      # lists `.github/workflows/`, but the directory cannot be committed here:
+      # GitHub rejects workflow-file pushes from GITHUB_TOKEN. The next step
+      # creates it for this run only. The README drops the status-pages
+      # markers: the generated table links to graph/badge assets and HEAD on
+      # the default branch, none of which exist in this design.
       - name: Sync status branch metadata
         env:
           GH_TOKEN: ${{ github.token }}
@@ -115,8 +113,6 @@ jobs:
           set -euo pipefail
           git fetch --depth=1 origin main
           git show FETCH_HEAD:.upptimerc.yml > .upptimerc.yml
-          mkdir -p .github/workflows
-          touch .github/workflows/.gitkeep
           if grep -q '<!--start: status pages-->' README.md; then
             if grep -q '<!--end: status pages-->' README.md; then
               perl -0pi -e 's/\n*<!--start: status pages-->.*?<!--end: status pages-->\n*/\n/s' README.md
@@ -124,7 +120,7 @@ jobs:
               perl -0pi -e 's/\n*<!--start: status pages-->.*\z/\n/s' README.md
             fi
           fi
-          git add .upptimerc.yml .github/workflows/.gitkeep README.md
+          git add .upptimerc.yml README.md
           if git diff --cached --quiet; then
             exit 0
           fi
@@ -132,6 +128,13 @@ jobs:
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -m "chore(status): sync branch metadata from main [skip ci] [upptime]"
           git push origin status
+
+      # Upptime's summary code lists `.github/workflows/` and fails with
+      # ENOENT on an orphan branch. Git cannot store an empty directory, and
+      # GITHUB_TOKEN cannot push files under `.github/workflows/`, so create
+      # the directory in the workspace for this run only.
+      - name: Prepare Uptime summary directory
+        run: mkdir -p .github/workflows
 
       - name: Run Upptime command
         uses: upptime/uptime-monitor@74f0683383384927e064d76a5f21f340d6af36fc # v1.46.5
