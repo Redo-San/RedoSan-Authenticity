@@ -1280,7 +1280,11 @@
     "LOCALAPPDATA",
     "xpinstall",
     "dlmgr",
-    "repr"
+    "repr",
+    "upptime",
+    "upptimerc",
+    "pipefail",
+    "mktemp"
   ],
   "flagWords": [],
   "ignoreRegExpList": ["/[؀-ۿ]+/"],
