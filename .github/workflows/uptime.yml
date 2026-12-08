@@ -39,12 +39,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh api "repos/${{ github.repository }}/branches/status" --silent 2>/dev/null; then
+          set -euo pipefail
+          if gh api "repos/${GITHUB_REPOSITORY}/branches/status" --silent 2>/dev/null; then
             exit 0
           fi
-          SHA=$(gh api "repos/${{ github.repository }}/git/ref/heads/main" --jq .object.sha)
-          gh api -X POST "repos/${{ github.repository }}/git/refs" \
-            -f ref="refs/heads/status" -f sha="$SHA"
+          # Keep generated data on an orphan branch: Upptime rewrites README.md
+          # and .gitattributes and would otherwise collide with project files
+          # when the branch is recreated from main.
+          seed="$(mktemp -d)"
+          git -C "$seed" init -q
+          git -C "$seed" remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git -C "$seed" fetch -q --depth=1 origin main
+          git -C "$seed" checkout -q FETCH_HEAD -- .upptimerc.yml
+          git -C "$seed" checkout -q --orphan status
+          git -C "$seed" add .upptimerc.yml
+          git -C "$seed" -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "chore(status): initialize generated data branch"
+          gh auth setup-git
+          git -C "$seed" push -q origin status
 
       # main has a ruleset requiring PRs + status checks, so Upptime's direct
       # status commits must live on the unprotected `status` branch.

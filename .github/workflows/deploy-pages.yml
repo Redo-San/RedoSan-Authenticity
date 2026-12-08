@@ -73,6 +73,30 @@ jobs:
           name: github-pages
           path: _site
 
+      # upload-artifact finalizes the artifact before this job continues, but
+      # the Pages deployment API can still list the run's artifacts a few
+      # seconds late. deploy-pages then fails with "No artifacts named
+      # github-pages were found", which happened on 47853164173 attempt 1 even
+      # though the upload step succeeded. Poll until the artifact is visible.
+      - name: Verify pages artifact is indexed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 30); do
+            count=$(gh api \
+              "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?name=github-pages" \
+              --jq '.total_count')
+            if [ "$count" = "1" ]; then
+              echo "github-pages artifact visible to the API (attempt ${attempt})"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::github-pages artifact was not visible after 60s"
+          exit 1
+
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
