@@ -5,20 +5,33 @@ user-agent: RedoSan-Authenticity status monitor
 sites:
   - name: Production Site
     url: https://redo-san.github.io/RedoSan-Authenticity/
+    # GitHub Pages normally answers in well under a second; anything slower than
+    # 10 s is an incident for a static site.
+    maxResponseTime: 10000
+    expectedStatusCodes:
+      - 200
 
-# Upptime regenerates README.md, .gitattributes, history/ and graphs/ on the
-# `status` branch, and opens/closes incident issues. It must not rewrite the
-# repository description, topics or homepage as a side effect.
+# Upptime regenerates README.md, .gitattributes, history/ and
+# history/summary.json on the `status` branch, and opens/closes incident
+# issues. It must not rewrite the repository description, topics or homepage
+# as a side effect.
 skipDescriptionUpdate: true
 skipTopicsUpdate: true
 skipHomepageUpdate: true
+
+# Assign incident issues to the maintainer.
+assignees:
+  - Redo-San
 
 # The probe targets a public URL, so no repository secret is needed. An empty
 # allowlist keeps the workflow from exporting unrelated secrets.
 secrets: []
 
+# No status website is deployed: GitHub Pages serves the main app from the
+# Actions artifact, and Upptime's site.yml publishes to gh-pages, which would
+# replace it. The data branch keeps the live status line only, so the generated
+# graph/badge table is intentionally not produced. See .github/uptime.md.
 commitMessages:
   readmeContent: "docs(status): update uptime summary [skip ci] [upptime]"
   summaryJson: "chore(status): update uptime summary [skip ci] [upptime]"
   statusChange: "$EMOJI [Status] $SITE_NAME is $STATUS ($RESPONSE_CODE in $RESPONSE_TIME ms) [skip ci] [upptime]"
-  graphsUpdate: "chore(status): update uptime graphs [skip ci] [upptime]"

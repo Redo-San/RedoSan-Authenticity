@@ -1,9 +1,9 @@
 name: Status Branch Guard
 
 # The `status` branch is generated data owned by the uptime workflow. Upptime
-# rewrites README.md, .gitattributes, history/ and graphs/ there, so merging it
-# into main would overwrite project files. This guard fails the pull request
-# with an explanation instead of relying on reviewers to remember.
+# rewrites README.md, .gitattributes and history/ there, so merging it into main
+# would overwrite project files. This guard fails the pull request with an
+# explanation instead of relying on reviewers to remember.
 on:
   pull_request:
     types: [opened, reopened, synchronize]
@@ -32,7 +32,7 @@ jobs:
           body="$(cat <<'EOF'
           This pull request comes from the `status` branch, which Upptime writes automatically.
 
-          The branch holds generated monitoring data only: `README.md`, `.gitattributes`, `history/` and `graphs/`. Its commits are not source changes, and merging it into `main` would overwrite the project README and line-ending rules.
+          The branch holds generated monitoring data only: `README.md`, `.gitattributes`, `history/` and the `.github/workflows` placeholder. Its commits are not source changes, and merging it into `main` would overwrite the project README and line-ending rules.
 
           Nothing needs to be merged here. The generated files are published by the uptime workflow itself; close this pull request.
           EOF
