@@ -1,0 +1,46 @@
+name: Status Branch Guard
+
+# The `status` branch is generated data owned by the uptime workflow. Upptime
+# rewrites README.md, .gitattributes, history/ and graphs/ there, so merging it
+# into main would overwrite project files. This guard fails the pull request
+# with an explanation instead of relying on reviewers to remember.
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: status-branch-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: status-branch-guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Reject generated status branch
+        if: github.head_ref == 'status'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          body="$(cat <<'EOF'
+          This pull request comes from the `status` branch, which Upptime writes automatically.
+
+          The branch holds generated monitoring data only: `README.md`, `.gitattributes`, `history/` and `graphs/`. Its commits are not source changes, and merging it into `main` would overwrite the project README and line-ending rules.
+
+          Nothing needs to be merged here. The generated files are published by the uptime workflow itself; close this pull request.
+          EOF
+          )"
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "$body"
+          echo "::error::The status branch is generated data and must not be merged into main."
+          exit 1
+
+      - name: Allow project branches
+        if: github.head_ref != 'status'
+        run: echo "Not a generated status branch."

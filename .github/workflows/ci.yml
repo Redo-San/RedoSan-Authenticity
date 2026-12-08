@@ -38,9 +38,13 @@ jobs:
         run: npm run audit:prod
       - name: Run unit tests
         run: npm run test:core && npm run test:pixel && npm run test:advwm && npm run test:c2pa && npm run test:c2pa-adv && npm run test:audio && npm run test:docw && npm run test:docw-ui && npm run test:conv && npm run test:ts && npm run test:meta && npm run test:cert && npm run test:txtxt && npm run test:cli
+      # Coverage is identical across Node versions and the c8 run doubles the
+      # job's memory; running it on 24 only avoids the Node 26 runner OOM.
       - name: Run coverage gate
+        if: matrix.node-version == 24
         run: npm run coverage:gate
       - name: Upload coverage to Codecov
+        if: matrix.node-version == 24
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           directory: ./coverage

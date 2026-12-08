@@ -181,7 +181,7 @@
     "terser": "5.51.4",
     "serialize-javascript": "7.1.4",
     "glob": "14.0.6",
-    "cross-spawn": "7.1.0",
+    "cross-spawn": "7.1.1",
     "got": "11.8.5",
     "tmp": "0.2.7",
     "uuid": "14.0.0",
@@ -197,7 +197,7 @@
     "toml": "5.0.1",
     "diff": ">=8.0.3",
     "effect": "4.0.0-beta.103",
-    "minimatch@>=7.0.0 <11.0.1": "11.0.8",
+    "minimatch@>=7.0.0 <12.0.0": "11.0.10",
     "depcheck": {
       "minimatch": "6.2.3"
     },
