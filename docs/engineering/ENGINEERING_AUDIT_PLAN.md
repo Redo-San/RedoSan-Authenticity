@@ -322,3 +322,11 @@ Before ending or pausing any session:
 - No source changes made. No tests executed; all three findings are static code/test review observations. Backup confidentiality tests, staged/atomic restore fault injection, and malformed/oversized import tests remain NOT RUN.
 - Current remediation priorities should include making encrypted backup the safe default, staging and validating restores before destructive replacement, and bounding import resources. These findings strengthen the case for a separate biometric privacy/data-lifecycle remediation batch after the CI baseline is captured.
 - Next action: recheck Actions run states for the current PR head; complete remaining CLI and report/export trust-boundary review; then consolidate the audit findings and remediation design before source changes.
+
+
+### 2026-12-20 — CI queue and audit-branch checkpoint
+- Rechecked PR #674 after the Face backup/restore documentation update. The PR remains open and Draft; the latest head is the plan-update commit `81ee9848dad2ea2f2b0d673c38a9f296c9ecb9bd`. The PR still changes only the two engineering audit documents.
+- The 41 workflow runs associated with the preceding head `dc27811481068e20865dfc72c59f385a04308bee` are not a completed baseline: 35 remain queued, 4 were cancelled, and 2 optional analyses were skipped. No run result can be treated as a successful validation.
+- No pull_request or push workflow runs were returned for the newest documentation-only head at the time of this check. The repository CI workflow is configured for pull_request targeting main and push targeting main; E2E is additionally gated to push events. The Actions backlog/absence of latest-head runs is therefore recorded as a CI infrastructure/trigger limitation, not as a code test failure.
+- The audit register now contains F-001 through F-023. No application code, workflow, or main branch content was changed.
+- Baseline gate remains unsatisfied. Do not start broad source remediation until CI results are available or the owner explicitly accepts a documented validation workaround. The first proposed remediation batch should be separately scoped and should include explicit design decisions for C2PA signer/trust semantics and biometric key handling. The Face backup/restore fixes should be staged separately from the key lifecycle work.
