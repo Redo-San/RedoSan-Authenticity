@@ -242,3 +242,9 @@ Before ending or pausing any session:
 - Confirmed the Voice matcher documentation describes an affine logistic calibration model and an operating point, but the checked-in calibration manifest itself says its current tiny bootstrap dataset makes EER/minDCF degenerate. The mathematical implementation can be tested independently; operational biometric accuracy cannot be claimed from the bootstrap.
 - No source changes made. Static review only; large-file stress, IndexedDB persistence/reload, biometric benchmarks, and runtime fault-injection remain NOT RUN.
 - Next action: complete storage lifecycle and DOM sink checks, inspect relevant tests for assertions that currently encode unsafe fallback behavior, then decide which remediations can be safely implemented without changing product semantics.
+
+### 2026-12-20 — Branch synchronization and CI status check
+- Compared working branch with current `main`: branch is 12 commits ahead and 1 commit behind; merge base remains the original audit baseline `22cb00968caf1deab4b3ed97167401ebdcf5876e`. The one newer `main` commit is not included in the audit branch. Before any source remediation, synchronize/rebase against current `main` and re-run the inventory for changed files.
+- PR #674 remains open as draft. At the latest check, its head commit has zero check-runs and zero commit statuses; no PR CI result is available. Do not describe CI as passed or failed. The PR was intentionally left draft and unmerged.
+- Audit branch latest plan commit at this entry: update this file's resulting commit SHA after the write.
+- No code/runtime/workflow changes were made.
