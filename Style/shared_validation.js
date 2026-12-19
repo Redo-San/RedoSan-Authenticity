@@ -482,7 +482,7 @@ function fileHasExtension(file) {
 }
 
 /**
- * Inspect the first bytes of an extensionless file for dangerous magic signatures.
+ * Inspect the first bytes of a file without an extension for dangerous magic signatures.
  * @param {HTMLInputElement} input - File input to inspect.
  * @returns {Promise<boolean>} Resolves with whether a dangerous signature is detected.
  */
