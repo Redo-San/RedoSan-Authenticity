@@ -281,3 +281,10 @@ Before ending or pausing any session:
 - Positive control: Voice embedder loaders use expected digest verification and refuse to create a session on mismatch. Preserve this behavior and use it as a pattern.
 - No source changes made. Model hash reproduction, artifact inventory, altered-byte rejection tests, and Tauri offline asset validation remain NOT RUN.
 - Next action: finish retention/deletion/consent behavior and check whether Face/Voice model manifests are complete; then consolidate remediation order with exact test expectations.
+
+### 2026-12-20 — Voice consent, retention, and erasure lifecycle review
+- Added F-018: Voice consent rows persist a configurable `retentionMs`, but the automatic purge uses only the global `VoiceRegistry.RETENTION_MS` and never reads the per-consent value. Shorter retention requests therefore are not enforced by the current purge path.
+- Added F-019: consent withdrawal marks the row withdrawn and deletes templates sequentially; retention purge also deletes records individually and swallows per-record failures. A mid-operation storage failure can leave residual templates without an explicit pending-erasure/reconciliation state.
+- Positive control: enrollment requires an active explicit consent row; withdrawn consent blocks subsequent enrollment. Registry records a policy version and data categories. These controls are useful but do not replace tested deletion postconditions.
+- No source changes made. Custom-retention fake-clock tests, IndexedDB failure injection, deletion retries, and postcondition verification remain NOT RUN.
+- Next action: complete Face consent/deletion and data export lifecycle review, then produce the final consolidated remediation roadmap and select the first low-risk code patch.
