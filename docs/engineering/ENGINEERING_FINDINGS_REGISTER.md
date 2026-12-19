@@ -136,7 +136,15 @@ This register is a static review based on repository source/config and cited sta
 ### F-011 — CLI validation reads entire files without an explicit size ceiling in the shared validator
 - **Priority:** Medium (resource exhaustion; context-dependent); **confidence:** High for inspected function.
 - **Affected path:** `cli/utils.js` (`validateFile`).
-- **Evidence:** `validateFile()` calls `fs.readFileSync(absPath)` for the complete file and performs subsequent content/structure checks; several commands then call `readFileBytes()` again. No size limit is enforced inside this shared validator. Browser upload validation does impose a 200 MiB ceiling in `Style/shared_validation.js`.
-- **Impact:** Processing an unexpectedly large or sparse local file can consume substantial memory/CPU, especially where the command reads the bytes again or decodes the image. Since this is a local CLI input, the threat depends on whether the file is user-selected/trusted; it is not equivalent to a remotely exploitable server upload.
-- **Recommended direction:** Define per-format/per-command maximum byte sizes and decoded dimensions/pixel limits; use stat before reading, avoid duplicate full-buffer reads, and make any explicit override conspicuous. For archive/document formats, include decompressed-size and entry-count limits.
+- **Evidence:** `validateFile()` first reads a 64-byte prefix only for extensionless dangerous-magic detection, but then unconditionally executes `fs.readFileSync(absPath)` to load the entire file for magic/content/structure checks. The shared validator itself has no file-size ceiling. Browser upload validation separately rejects files above 200 MiB in `Style/shared_validation.js`.
+- **Impact:** A very large or sparse local file can allocate a correspondingly large Buffer and incur CPU costs in content/structure checks. Several command paths subsequently load the same input again (e.g. C2PA command calls `validateFile()`, then `doSign()` calls `readFileBytes()`). This is a local CLI resource-exhaustion/hardening concern, not a demonstrated remote attack.
+- **Recommended direction:** Add a documented per-command size ceiling before reading; pass already-read bytes through validation to avoid duplicate full-buffer allocations; add decoded image dimension/pixel ceilings and archive decompressed-size/entry-count limits. Keep overrides explicit and bounded.
 - **Validation:** Static inspection PASS; large-file stress tests and memory profiling NOT RUN.
+
+### F-012 — Tests explicitly preserve insecure CSPRNG fallback behavior
+- **Priority:** Medium (security regression in test contract); **confidence:** High.
+- **Affected paths:** `cli/tests/face_webauthn_test.js`, `cli/tests/face_crypto_test.js`, `cli/tests/face_fuzzy_test.js`.
+- **Evidence:** Tests assert that Face WebAuthn challenge generation, FaceCrypto salt generation, and FaceFuzzy random-byte generation continue to work by falling back to `Math.random()` when WebCrypto is unavailable. This makes the unsafe fallback an expected behavior protected by regression tests.
+- **Impact:** A future security fix that fails closed would fail the current tests, encouraging retention of the insecure downgrade. Passing these tests does not demonstrate cryptographic randomness.
+- **Recommended direction:** Replace fallback assertions with tests that verify a clear error when a cryptographically secure RNG is unavailable; retain positive tests using WebCrypto; add fault-injection tests where `getRandomValues` throws.
+- **Validation:** Test-source inspection PASS; test execution NOT RUN.
