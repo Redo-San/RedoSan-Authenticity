@@ -151,3 +151,15 @@ Before ending or pausing any session:
 - Status: Phase 0 not yet started; no application code or workflow behavior changed.
 - Branch created from `main` at `22cb00968caf1deab4b3ed97167401ebdcf5876e`.
 - Next action: inventory repository tree and documentation, then capture baseline workflows/tests/security configuration.
+
+### 2026-12-20 — Phase 0 inventory started
+- Confirmed `main` at `22cb00968caf1deab4b3ed97167401ebdcf5876e`; working branch was created from this exact commit.
+- Recursive Git tree inventory: 857 entries, not truncated.
+- Top-level inventory includes 232 files under `cli/`, 107 under `Style/`, 99 under `.github/`, 62 under `src-tauri/`, 25 under `Voice_Biometric/`, 15 under `Face_Biometric/`, and 11 under `Iris_Biometric/`.
+- Confirmed project is multi-surface: browser SPA/MPA, Node CLI, browser extension, and Tauri desktop wrapper; modules include C2PA, Face, Voice, Iris, watermarking, fingerprinting, forensic, DID, certificate, converter, metadata, timestamp, and document/audio watermarking.
+- Initial docs reviewed: `README.md`, `CONTRIBUTING.md`, `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json`.
+- Important verification constraint discovered in CONTRIBUTING: desktop CI is described as script-level asset verification; the desktop binary itself is not built by CI. Desktop release workflows and local Windows acceptance therefore need separate inspection/verification.
+- The documented check surface is substantial: `npm run check`, `npm run check:full`, core tests, feature-specific Node tests, Playwright E2E, plus Rust/desktop asset checks. Exact script definitions and workflow coverage still need mapping.
+- No application code or workflow behavior changed in this phase.
+- Status: Phase 0 inventory in progress; no test has been newly executed in this session yet.
+- Next action: inspect the complete package scripts, CI/test workflows, Tauri capability configuration, and representative Face/Voice/C2PA implementations to map actual execution paths and identify baseline evidence.
