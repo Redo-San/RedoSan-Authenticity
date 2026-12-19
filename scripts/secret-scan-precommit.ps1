@@ -9,8 +9,10 @@ function Find-Gitleaks {
   $cmd = Get-Command gitleaks -ErrorAction SilentlyContinue
   if ($cmd) { $candidates += $cmd.Source }
   if ($env:GITLEAKS_PATH) { $candidates += $env:GITLEAKS_PATH }
-  $local = Join-Path $env:LOCALAPPDATA "opencode\gitleaks\gitleaks.exe"
-  if (Test-Path $local) { $candidates += $local }
+  if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+    $local = Join-Path $env:LOCALAPPDATA "opencode\gitleaks\gitleaks.exe"
+    if (Test-Path $local) { $candidates += $local }
+  }
   $toolkit = Join-Path $PSScriptRoot "..\.tools\Developer_Toolkit\gitleaks.exe"
   if (Test-Path $toolkit) { $candidates += $toolkit }
   foreach ($c in $candidates) {
