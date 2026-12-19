@@ -148,3 +148,17 @@ This register is a static review based on repository source/config and cited sta
 - **Impact:** A future security fix that fails closed would fail the current tests, encouraging retention of the insecure downgrade. Passing these tests does not demonstrate cryptographic randomness.
 - **Recommended direction:** Replace fallback assertions with tests that verify a clear error when a cryptographically secure RNG is unavailable; retain positive tests using WebCrypto; add fault-injection tests where `getRandomValues` throws.
 - **Validation:** Test-source inspection PASS; test execution NOT RUN.
+
+### F-013 — Main web CSP broadly permits inline/eval/blob script execution
+- **Priority:** Medium (defense-in-depth); **confidence:** High for policy configuration.
+- **Affected path:** `index.html` CSP meta policy; also review Tauri `src-tauri/tauri.conf.json` policy.
+- **Evidence:** Main web policy includes `'unsafe-inline'`, `'unsafe-eval'`, and `blob:` in `script-src`, alongside third-party script hosts. Tauri policy separately permits inline style and script attributes.
+- **Impact:** Reduces CSP's ability to mitigate DOM/script injection if a separate injection flaw or compromised dependency is present. The policy itself does not prove an exploitable XSS.
+- **Recommended direction:** Inventory inline scripts and eval-dependent libraries, migrate to external scripts/nonces/hashes or trusted script loading, remove eval/blob allowances where not required, and constrain third-party scripts with integrity/version pinning where feasible. Validate browser and Tauri runtime behavior before tightening.
+- **Validation:** Static policy inspection PASS; CSP violation reporting and runtime compatibility tests NOT RUN.
+
+## DOM source-to-sink review — current conclusion
+- Reviewed representative `innerHTML` sinks in `Forensic/forensic.js`, `Style/search.js`, `Style/simplified_helpers.js`, `Watermark/watermark.js`, `C2PA/c2pa.js`, `Style/simplified_renderers.js`, and `Style/i18n.js`.
+- Positive controls: Forensic filenames/signals are escaped; search query/title/snippet/page attributes are escaped; simple upload filenames are escaped; extracted watermark file contents are escaped before being placed inside `<pre>`; C2PA manifest/assertion/action/ingredient values are generally escaped and icon URLs are filtered; i18n uses `textContent` for ordinary translation keys and a constrained sanitizer for four rich-text keys.
+- No directly exploitable DOM XSS was confirmed in these reviewed code paths. This is not a whole-repository proof: the custom i18n sanitizer is not a general-purpose HTML sanitizer and should only process trusted, repository-shipped translation strings. Do not reuse it for user-supplied or remotely sourced HTML.
+- MPA router fetches page HTML from its route URL, validates page names against a restricted identifier pattern, and swaps a parsed page section. Full origin/path normalization and script/style URL allowlisting remain part of the unfinished review.
