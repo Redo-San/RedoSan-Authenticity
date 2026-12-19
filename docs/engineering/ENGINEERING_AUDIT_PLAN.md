@@ -256,3 +256,12 @@ Before ending or pausing any session:
 - Important architecture nuance: FaceWebAuthn's challenge is generated in the client-side Face module; the inspected flow stores the credential reference in the local registry. No trusted remote Relying Party verification path was identified in that UI flow. The UI should describe this as a local-device passkey gate unless a server-side RP ceremony is added.
 - No source/test implementation changes. All findings remain static. Test execution, IndexedDB fault injection, CLI large-file stress, and native browser validation remain NOT RUN.
 - Next action: obtain the PR CI results, then choose a tightly scoped first remediation batch (CSPRNG fail-closed + tests, Face protection-state accuracy, and CLI bounded reads) with independent testable commits.
+
+### 2026-12-20 — DOM source-to-sink and CSP review
+- Completed a targeted review of representative `innerHTML` sinks across Forensic, Search, simplified upload UI, Watermark, C2PA, and i18n modules. In inspected paths, user-controlled filenames, snippets, manifest values, and extracted text are generally escaped; ordinary translation text uses `textContent`. No directly exploitable DOM XSS was confirmed in the reviewed subset.
+- Important boundary: `Style/i18n.js` contains a custom sanitizer used only for four rich HTML translation keys. It is not a general sanitizer and must never be repurposed for user-supplied HTML. Translation dictionaries are repository-shipped static assets in the reviewed flow.
+- MPA router page names are constrained by `^[a-z0-9_-]+$`, fetches the route URL, parses HTML, then replaces a selected page section. Still need complete URL-origin and injected script/style source allowlist review.
+- Added F-013: root `index.html` CSP includes `unsafe-inline`, `unsafe-eval`, and `blob:` in script-src, plus third-party script hosts. This is a defense-in-depth weakness, not proof of XSS. Any tightening must first inventory inline/eval/blob dependencies and be validated in browser and Tauri.
+- DOM review conclusion: no confirmed XSS in reviewed subset; audit not exhaustive. Full source-to-sink trace and runtime DOM tests remain NOT RUN.
+- No application source or CSP configuration changed.
+- Next action: finish URL/script-loading trust boundary, review remaining file parsers and biometric storage lifecycles, then evaluate whether a minimal safe first-remediation PR can be prepared.
