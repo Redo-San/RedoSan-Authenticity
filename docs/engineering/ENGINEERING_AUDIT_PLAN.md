@@ -288,3 +288,10 @@ Before ending or pausing any session:
 - Positive control: enrollment requires an active explicit consent row; withdrawn consent blocks subsequent enrollment. Registry records a policy version and data categories. These controls are useful but do not replace tested deletion postconditions.
 - No source changes made. Custom-retention fake-clock tests, IndexedDB failure injection, deletion retries, and postcondition verification remain NOT RUN.
 - Next action: complete Face consent/deletion and data export lifecycle review, then produce the final consolidated remediation roadmap and select the first low-risk code patch.
+
+### 2026-12-20 — Face consent and erasure lifecycle review
+- Added F-020: `handleFaceConsentWithdraw()` clears the session consent record, attempts `faceRegistry.clear()`, silently swallows any deletion error, then unconditionally displays “Consent withdrawn — stored biometric data deleted.” This is an assurance/postcondition defect: a failed IndexedDB clear can leave records behind while UI claims deletion succeeded.
+- Positive control: Face consent is explicitly unticked opt-in, versioned by notice and policy version, session-scoped, and gates collection entry points. Withdrawal re-displays the consent gate and disables collection controls.
+- Remaining gap: erasure status must be tied to verified storage postconditions; UI must not assert deletion on a caught failure. IndexedDB error simulation and retry/tombstone tests remain NOT RUN.
+- No source changes made.
+- Next action: consolidate findings and draft remediation sequence. First fixes should prioritize truthful C2PA status, biometric key lifecycle/API correctness, CSPRNG fail-closed behavior, and verified erasure state.
