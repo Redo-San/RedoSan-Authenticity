@@ -32,12 +32,18 @@ jobs:
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
+      - name: Install cargo-audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo install --locked cargo-audit
+
       - name: Preview Rust lockfile updates
         working-directory: src-tauri
         shell: bash
         run: |
           set +e
-          cargo tree --locked --target all -i chrono@0.4.45 -e features > ../chrono-feature-tree.txt 2>&1
+          cargo tree --locked --all-features --target all -i chrono@0.4.45 -e features > ../chrono-feature-tree.txt 2>&1
           echo "chrono tree exit code: $?" > ../chrono-tree-status.txt
 
           cargo update -p serde_json --precise 1.0.157 > ../cargo-update-serde-json.log 2>&1
@@ -49,7 +55,7 @@ jobs:
           cargo update -p rustix@1.1.5 --precise 1.1.6 > ../cargo-update-rustix.log 2>&1
           echo "rustix update exit code: $?" >> ../dependency-update-status.txt
 
-          cargo tree --target all -i chrono@0.4.45 -e features > ../chrono-feature-tree-after.txt 2>&1
+          cargo tree --all-features --target all -i chrono@0.4.45 -e features > ../chrono-feature-tree-after.txt 2>&1
           echo "chrono after-tree exit code: $?" >> ../dependency-update-status.txt
 
           cargo audit --json > ../cargo-audit-after.json 2> ../cargo-audit-after.stderr
