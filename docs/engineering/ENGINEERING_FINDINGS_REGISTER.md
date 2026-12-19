@@ -195,3 +195,19 @@ This register is a static review based on repository source/config and cited sta
 - **Impact:** Exact package-version pinning reduces mutable-tag risk, but the app does not independently verify that downloaded model files match reviewed expected bytes. A CDN/package compromise or accidental asset drift could alter biometric inference.
 - **Recommended direction:** Vendor and hash the exact model files for desktop/offline distributions; for web delivery, maintain a signed/hash-pinned model manifest and verify bytes before loading where feasible. Document update/review process for model changes.
 - **Validation:** Static loader inspection PASS; model asset inventory/hash verification NOT RUN.
+
+### F-018 — Per-consent retention duration is recorded but ignored by automatic purge
+- **Priority:** Medium / High (privacy lifecycle); **confidence:** High.
+- **Affected path:** `Voice_Biometric/voice_registry.js`.
+- **Evidence:** `grantConsent(label, purpose, opts)` persists `row.retention = opts.retentionMs || VoiceRegistry.RETENTION_MS`. The automatic `_purgeExpired()` computes one global cutoff using `VoiceRegistry.RETENTION_MS` and never reads the consent row or its `retention` value.
+- **Impact:** A shorter retention period explicitly recorded for a consent grant is not enforced; templates can remain until the global three-year window expires. This is a mismatch between recorded policy and actual deletion behavior.
+- **Recommended direction:** Define retention semantics precisely (absolute from grant vs sliding from last interaction), read the matching consent row when purging, enforce the earliest applicable expiry, and test shorter/longer custom periods plus consent withdrawal and re-grant.
+- **Validation:** Static control/dataflow inspection PASS; fake-clock retention integration tests NOT RUN.
+
+### F-019 — Voice consent withdrawal and retention purge delete templates one-by-one without an atomic erasure transaction
+- **Priority:** Medium (privacy deletion reliability); **confidence:** High.
+- **Affected path:** `Voice_Biometric/voice_registry.js`.
+- **Evidence:** `withdrawConsent()` marks the consent row withdrawn, then obtains templates and deletes each in a separate operation. `_purgeExpired()` similarly removes entries individually and catches failures to continue. A failure partway through can leave some templates persisted after consent is withdrawn or after a purge pass.
+- **Impact:** The system can end in a partially erased state. The code does not currently expose a durable pending-erasure state or a reconciliation mechanism that proves all matching templates were removed.
+- **Recommended direction:** Use a multi-store IndexedDB transaction for consent state and template deletion where feasible; for long-running purge, persist a deletion job/tombstone and retry until a postcondition query confirms zero matching templates. Surface incomplete deletion distinctly.
+- **Validation:** Static control-flow inspection PASS; IndexedDB failure-injection and postcondition tests NOT RUN.
