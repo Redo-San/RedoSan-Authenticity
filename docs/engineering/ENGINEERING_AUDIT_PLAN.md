@@ -295,3 +295,20 @@ Before ending or pausing any session:
 - Remaining gap: erasure status must be tied to verified storage postconditions; UI must not assert deletion on a caught failure. IndexedDB error simulation and retry/tombstone tests remain NOT RUN.
 - No source changes made.
 - Next action: consolidate findings and draft remediation sequence. First fixes should prioritize truthful C2PA status, biometric key lifecycle/API correctness, CSPRNG fail-closed behavior, and verified erasure state.
+
+### 2026-12-20 — Session checkpoint after Voice model and consent lifecycle review
+- Findings register now contains F-001 through F-020 (20 evidence-backed findings/candidates), plus a DOM source-to-sink conclusion and positive controls.
+- Newly added since prior checkpoint: F-014 VoiceEngine async/secret API mismatch; F-015 Voice key fingerprint/offline guessing and Xorshift PRNG concerns; F-016 anti-spoof model hashes not enforced by default; F-017 Face model assets lack per-file digest verification; F-018 per-consent retention is recorded but ignored; F-019 Voice deletion/purge is non-atomic; F-020 Face withdrawal reports deletion success even if registry clear fails.
+- Positive model integrity control: ECAPA and WavLM loaders enforce their default model SHA-256 digests. This contrasts with the anti-spoof loader gap and should be preserved.
+- Current GitHub state: PR #674 remains open as draft; branch is 18 commits ahead and 0 behind current `main`. Its changed-file scope remains documentation only. Actions for the most recent observed prior audit commit were still queued; latest head commit `de935459872d991a860afde39a5f4961c67d84ad` had no workflow runs returned yet. No CI result is claimed.
+- Current scope is still static review. No code/workflow changes, no local test execution, no model artifact downloads/hash recomputation, no IndexedDB fault injection, and no biometric benchmark were performed.
+- Recommended remediation order is now:
+  1. C2PA semantics and identity signer policy (F-001–F-003).
+  2. VoiceEngine integration contract and durable key lifecycle (F-014–F-015).
+  3. Face/Voice CSPRNG fail-closed changes and tests (F-005, F-006, F-012).
+  4. Truthful biometric protection and erasure state; atomic deletion/retry (F-010, F-018–F-020).
+  5. Enforce biometric model digests and immutable revisions (F-016–F-017).
+  6. Bounded CLI file ingestion and parser resource controls (F-011).
+  7. Voice calibration/Face benchmark scientific validation (F-004 and related claims).
+  8. PR E2E, Windows native build, and CSP defense-in-depth (F-007–F-009, F-013).
+- Phase gate: do not begin broad remediation until the audit baseline CI results are captured or the Actions queue limitation is explicitly recorded; for high-impact API/cryptographic changes, first decide the required key/identity model rather than inventing one in code.
