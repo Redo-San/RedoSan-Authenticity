@@ -27,3 +27,7 @@ reason = "zbus_names unmaintained (INFO severity), same Linux-only zvariant/zbus
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0372"
 reason = "zvariant_derive unmaintained (INFO severity), proc-macro half of the same Linux-only zvariant/zbus chain as RUSTSEC-2026-0370; not compiled on Windows targets, and no replacement release exists."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+reason = """chrono 0.4.45 is present in Cargo.lock only because serde_with 3.24.0 declares chrono as an optional dependency. The project's resolved feature graph does not activate chrono: `cargo tree --all-features --target all -i chrono@0.4.45 -e features` returns no dependency path. The OpenSSF Scorecard Vulnerabilities check scans Cargo.lock package entries and therefore reports this inactive optional crate as if it were part of the build. RustSec classifies this advisory as INFO/unmaintained, not a vulnerability with a patched version; all chrono versions are affected and no patched release exists. This narrowly scoped ignore documents the lockfile-only false positive; it does not suppress other advisories or enable chrono. Reassess if the serde_with chrono feature is ever enabled or the dependency graph changes."""
