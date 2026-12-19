@@ -6,6 +6,7 @@ on:
       - security/third-alert-dependency-fixes
     paths:
       - ".github/workflows/third-alert-dependency-fix-preview.yml"
+      - "scripts/secret-scan-precommit.ps1"
 
 permissions:
   contents: write
