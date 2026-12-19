@@ -179,3 +179,19 @@ This register is a static review based on repository source/config and cited sta
 - **Impact:** An attacker obtaining the local registry can test candidate secrets offline against the fingerprint; a weak secret may be recovered without interacting with the application. A non-cryptographic generator for secret-derived projection material requires cryptographic review; HKDF alone does not make a weak PRNG a CSPRNG.
 - **Recommended direction:** Remove the fast secret verifier or replace it with a carefully designed keyed verifier with a unique random salt and appropriate password-hardening where human-memorable secrets are allowed; otherwise require high-entropy generated keys and protect key lifecycle. Replace Xorshift expansion with a standard cryptographic construction (e.g. HKDF-Expand output or HMAC-DRBG) after cryptographic review. Do not claim ISO/IEC 24745 compliance based solely on self-tests.
 - **Validation:** Static implementation review PASS; offline-guessing proof-of-concept, cryptanalysis, and formal biometric template-protection review NOT RUN.
+
+### F-016 — Voice anti-spoof model SHA-256 metadata is not enforced by default
+- **Priority:** High (anti-spoof supply-chain integrity); **confidence:** High.
+- **Affected path:** `Voice_Biometric/voice_antispoof.js`.
+- **Evidence:** The `MODELS` registry defines a SHA-256 digest for each Hugging Face model artifact. In `load()`, however, `expected` is initialized only as `options.modelSha256 || null`, rather than falling back to `model.sha256`. The integrity check runs only when `expected` is truthy. The default model URLs resolve from mutable `main` branches.
+- **Impact:** Default anti-spoof model downloads are not checked against the digests already recorded in the source. A changed upstream artifact or compromised delivery path could change PAD behavior without triggering the documented mismatch rejection.
+- **Recommended direction:** Use the selected model registry's pinned digest by default; require an explicit digest for custom URLs; pin immutable Hugging Face revisions in addition to digest verification; add tests proving default loads reject altered bytes and custom URLs without a digest follow an explicit fail-closed or documented opt-in policy.
+- **Validation:** Static dataflow inspection PASS; tampered-model runtime test NOT RUN.
+
+### F-017 — Face model assets are fetched from a pinned package CDN path without per-file digest verification
+- **Priority:** Medium (supply-chain hardening); **confidence:** High for observed loading configuration.
+- **Affected path:** `Face_Biometric/face_engine.js`.
+- **Evidence:** The default model base path is jsDelivr `@vladmandic/human@3.3.6/models/`; local Tauri assets are probed first, but no SHA-256 manifest or per-model digest verification is implemented in the FaceEngine loader.
+- **Impact:** Exact package-version pinning reduces mutable-tag risk, but the app does not independently verify that downloaded model files match reviewed expected bytes. A CDN/package compromise or accidental asset drift could alter biometric inference.
+- **Recommended direction:** Vendor and hash the exact model files for desktop/offline distributions; for web delivery, maintain a signed/hash-pinned model manifest and verify bytes before loading where feasible. Document update/review process for model changes.
+- **Validation:** Static loader inspection PASS; model asset inventory/hash verification NOT RUN.
