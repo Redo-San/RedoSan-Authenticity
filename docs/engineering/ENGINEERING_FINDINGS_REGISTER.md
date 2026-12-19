@@ -211,3 +211,11 @@ This register is a static review based on repository source/config and cited sta
 - **Impact:** The system can end in a partially erased state. The code does not currently expose a durable pending-erasure state or a reconciliation mechanism that proves all matching templates were removed.
 - **Recommended direction:** Use a multi-store IndexedDB transaction for consent state and template deletion where feasible; for long-running purge, persist a deletion job/tombstone and retry until a postcondition query confirms zero matching templates. Surface incomplete deletion distinctly.
 - **Validation:** Static control-flow inspection PASS; IndexedDB failure-injection and postcondition tests NOT RUN.
+
+### F-020 — Face consent withdrawal reports successful deletion even when registry erasure fails
+- **Priority:** High (privacy deletion assurance); **confidence:** High.
+- **Affected path:** `Face_Biometric/face_ui.js` (`handleFaceConsentWithdraw`, around lines 1280–1320).
+- **Evidence:** The handler clears the session consent record, calls `faceRegistry.clear()` inside a try/catch, and silently ignores any registry error. It then unconditionally displays “Consent withdrawn — stored biometric data deleted.” and re-renders the registry.
+- **Impact:** If IndexedDB clearing fails (quota, blocked transaction, browser error, database unavailable), biometric records may remain stored while the UI claims they were deleted. This is a direct mismatch between the deletion postcondition and user-facing assurance.
+- **Recommended direction:** Treat consent withdrawal and erasure as separate states; never display “deleted” until a postcondition check confirms the registry and metadata stores are empty. If deletion fails, keep collection disabled, show an explicit incomplete-erasure warning, persist a retry/tombstone where possible, and provide a retry action.
+- **Validation:** Static caller inspection PASS; IndexedDB failure-injection and postcondition tests NOT RUN.
