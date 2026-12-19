@@ -98,6 +98,8 @@ jobs:
 
       - name: Commit verified lockfile updates
         if: success()
+        env:
+          LOCALAPPDATA: ${{ runner.temp }}
         shell: bash
         run: |
           set -euo pipefail
