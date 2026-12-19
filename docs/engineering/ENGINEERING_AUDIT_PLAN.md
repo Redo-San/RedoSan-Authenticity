@@ -312,3 +312,13 @@ Before ending or pausing any session:
   7. Voice calibration/Face benchmark scientific validation (F-004 and related claims).
   8. PR E2E, Windows native build, and CSP defense-in-depth (F-007–F-009, F-013).
 - Phase gate: do not begin broad remediation until the audit baseline CI results are captured or the Actions queue limitation is explicitly recorded; for high-impact API/cryptographic changes, first decide the required key/identity model rather than inventing one in code.
+
+
+### 2026-12-20 — Face backup / restore import-boundary review
+- Reviewed `FaceRegistry.exportBackup()`, `FaceRegistry.importBackup()`, the UI handlers `handleFaceBackup()` / `handleFaceRestore()`, and the existing registry tests.
+- Added F-021: a normal backup with no passphrase exports raw face descriptors and related metadata in plaintext; PRF rows are decrypted into plaintext when the vault key is present. The UI makes the passphrase optional and does not prominently warn that the file contains unencrypted biometric templates. Existing tests explicitly assert plaintext export.
+- Added F-022: replace-mode restore clears the active registry before decrypting and importing entries. Wrong passphrases, malformed later entries, unsupported envelopes, or storage errors can leave the prior registry erased and a partial replacement. Existing tests cover successful replacement but not preservation after failed replacement.
+- Added F-023: restore reads the entire selected file via `file.text()` and `JSON.parse()` without a size ceiling; the importer has no entry-count or descriptor-length/value limits and does not enforce the backup version. This is a local untrusted-file resource/validation boundary.
+- No source changes made. No tests executed; all three findings are static code/test review observations. Backup confidentiality tests, staged/atomic restore fault injection, and malformed/oversized import tests remain NOT RUN.
+- Current remediation priorities should include making encrypted backup the safe default, staging and validating restores before destructive replacement, and bounding import resources. These findings strengthen the case for a separate biometric privacy/data-lifecycle remediation batch after the CI baseline is captured.
+- Next action: recheck Actions run states for the current PR head; complete remaining CLI and report/export trust-boundary review; then consolidate the audit findings and remediation design before source changes.
