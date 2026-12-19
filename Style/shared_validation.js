@@ -74,8 +74,9 @@ var BLOCKED_EXTS = [
 ];
 
 /**
- *
- * @param file
+ * Check whether a file name has a blocked executable or dangerous extension.
+ * @param {File} file - File to inspect.
+ * @returns {boolean} True when the file has a blocked extension.
  */
 function isDangerousFile(file) {
   var name = file.name.toLowerCase();
@@ -175,8 +176,9 @@ var MAGIC_BYTES = {
 };
 
 /**
- *
- * @param file
+ * Verify that a file's declared magic type matches its first bytes.
+ * @param {File} file - File to inspect.
+ * @returns {Promise<boolean>} Resolves with whether the magic bytes are valid.
  */
 function matchesMagicBytes(file) {
   return new Promise(function (resolve) {
@@ -236,8 +238,9 @@ var DOC_THREAT_PATTERNS = [
 ];
 
 /**
- *
- * @param arr
+ * Check whether a byte array contains dangerous HTML or script patterns.
+ * @param {Uint8Array} arr - Bytes to scan.
+ * @returns {boolean} True when dangerous content is found.
  */
 function hasDangerousContent(arr) {
   var dec = new TextDecoder("utf-8", { fatal: false });
@@ -249,8 +252,9 @@ function hasDangerousContent(arr) {
 }
 
 /**
- *
- * @param file
+ * Read a file and check its contents for dangerous embedded code.
+ * @param {File} file - File to inspect.
+ * @returns {Promise<boolean>} Resolves with whether dangerous content is present.
  */
 function checkDangerousContent(file) {
   return new Promise(function (resolve) {
@@ -266,8 +270,9 @@ function checkDangerousContent(file) {
 }
 
 /**
- *
- * @param file
+ * Check PDF files for document-level launch or JavaScript threats.
+ * @param {File} file - File to inspect.
+ * @returns {Promise<boolean>} Resolves with whether the document is safe.
  */
 function checkDocumentThreats(file) {
   return new Promise(function (resolve) {
@@ -300,8 +305,9 @@ function checkDocumentThreats(file) {
 }
 
 /**
- *
- * @param file
+ * Verify basic file structure and format-specific end markers.
+ * @param {File} file - File to inspect.
+ * @returns {Promise<boolean>} Resolves with whether the file structure is valid.
  */
 function checkFileStructure(file) {
   return new Promise(function (resolve) {
@@ -387,9 +393,10 @@ function checkFileStructure(file) {
 }
 
 /**
- *
- * @param file
- * @param acceptAttr
+ * Check whether a file matches an HTML accept attribute.
+ * @param {File} file - File to match.
+ * @param {string} acceptAttr - Comma-separated accept attribute value.
+ * @returns {boolean} True when the file matches an accepted rule.
  */
 function matchesAccept(file, acceptAttr) {
   if (!acceptAttr) return true;
@@ -407,16 +414,18 @@ function matchesAccept(file, acceptAttr) {
 }
 
 /**
- *
- * @param filename
+ * Check whether a file name contains only supported English characters.
+ * @param {string} filename - File name to inspect.
+ * @returns {boolean} True when the file name uses supported characters.
  */
 function isEnglishFilename(filename) {
   return /^[A-Za-z0-9 _.\-()\u00C0-\u00FF]+$/.test(filename);
 }
 
 /**
- *
- * @param input
+ * Clear a file input and reset its selected files.
+ * @param {HTMLInputElement} input - File input to clear.
+ * @returns {void}
  */
 function clearInputFiles(input) {
   try {
@@ -440,8 +449,9 @@ var DANGEROUS_MAGIC = [
 ];
 
 /**
- *
- * @param buf
+ * Detect known executable magic signatures and script shebangs.
+ * @param {Uint8Array} buf - First bytes of a file.
+ * @returns {string|null} A dangerous format name, or null when none is detected.
  */
 function hasDangerousMagic(buf) {
   for (const element of DANGEROUS_MAGIC) {
@@ -461,8 +471,9 @@ function hasDangerousMagic(buf) {
 }
 
 /**
- *
- * @param file
+ * Check whether a file name includes an extension after the first character.
+ * @param {File} file - File to inspect.
+ * @returns {boolean} True when the file name has an extension.
  */
 function fileHasExtension(file) {
   var name = file.name || "";
@@ -471,8 +482,9 @@ function fileHasExtension(file) {
 }
 
 /**
- *
- * @param input
+ * Inspect the first bytes of an extensionless file for dangerous magic signatures.
+ * @param {HTMLInputElement} input - File input to inspect.
+ * @returns {Promise<boolean>} Resolves with whether a dangerous signature is detected.
  */
 function detectDangerousMagic(input) {
   return new Promise(function (resolve) {
@@ -497,8 +509,9 @@ function detectDangerousMagic(input) {
 }
 
 /**
- *
- * @param input
+ * Validate a selected file for type, size, name, content, and structure.
+ * @param {HTMLInputElement} input - File input to validate.
+ * @returns {Promise<boolean>} Resolves with whether the selected file is valid.
  */
 async function validateFileInput(input) {
   if (!input || !input.files || input.files.length === 0) return true;
