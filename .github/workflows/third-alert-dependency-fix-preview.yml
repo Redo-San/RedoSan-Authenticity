@@ -1,0 +1,103 @@
+name: Third Alert Dependency Fix Preview
+
+on:
+  push:
+    branches:
+      - security/third-alert-dependency-fixes
+    paths:
+      - ".github/workflows/third-alert-dependency-fix-preview.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: third-alert-dependency-fix-preview
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    name: Resolve patched dependency versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust stable
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Preview Rust lockfile updates
+        working-directory: src-tauri
+        shell: bash
+        run: |
+          set +e
+          cargo tree --locked --target all -i chrono@0.4.45 -e features > ../chrono-feature-tree.txt 2>&1
+          echo "chrono tree exit code: $?" > ../chrono-tree-status.txt
+
+          cargo update -p serde_json --precise 1.0.157 > ../cargo-update-serde-json.log 2>&1
+          echo "serde_json update exit code: $?" >> ../dependency-update-status.txt
+
+          cargo update -p url --precise 2.5.9 > ../cargo-update-url.log 2>&1
+          echo "url update exit code: $?" >> ../dependency-update-status.txt
+
+          cargo update -p rustix@1.1.5 --precise 1.1.6 > ../cargo-update-rustix.log 2>&1
+          echo "rustix update exit code: $?" >> ../dependency-update-status.txt
+
+          cargo tree --target all -i chrono@0.4.45 -e features > ../chrono-feature-tree-after.txt 2>&1
+          echo "chrono after-tree exit code: $?" >> ../dependency-update-status.txt
+
+          cargo audit --json > ../cargo-audit-after.json 2> ../cargo-audit-after.stderr
+          echo "cargo audit exit code: $?" >> ../dependency-update-status.txt
+          set -e
+
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Update vulnerable semver lockfile entries
+        shell: bash
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: "true"
+        run: |
+          set +e
+          npm update semver --package-lock-only --ignore-scripts --no-audit --no-fund > npm-update-semver.log 2>&1
+          echo "npm semver update exit code: $?" >> dependency-update-status.txt
+          npm ci --ignore-scripts --no-audit --no-fund > npm-ci.log 2>&1
+          echo "npm ci exit code: $?" >> dependency-update-status.txt
+          npm ls semver --all --json > npm-semver-tree-after.json
+          echo "npm ls semver exit code: $?" >> dependency-update-status.txt
+          npm audit --json > npm-audit-after.json
+          echo "npm audit exit code: $?" >> dependency-update-status.txt
+          set -e
+
+      - name: Upload candidate lockfiles and reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: third-alert-dependency-fix-preview
+          path: |
+            src-tauri/Cargo.toml
+            src-tauri/Cargo.lock
+            package.json
+            package-lock.json
+            chrono-feature-tree.txt
+            chrono-tree-status.txt
+            chrono-feature-tree-after.txt
+            dependency-update-status.txt
+            cargo-update-*.log
+            cargo-audit-after.json
+            cargo-audit-after.stderr
+            npm-update-semver.log
+            npm-ci.log
+            npm-semver-tree-after.json
+            npm-audit-after.json
+          if-no-files-found: warn
+          retention-days: 3
