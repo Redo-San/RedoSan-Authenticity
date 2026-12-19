@@ -50,11 +50,11 @@
 ### F-005 — Face WebAuthn challenge generator has a non-CSPRNG fallback
 - **Priority:** Medium (conditional); **confidence:** High for code path, low-to-medium for reachability in real WebAuthn-capable browsers.
 - **Affected path:** `Face_Biometric/face_webauthn.js` (`randomChallenge`, around line 128).
-- **Evidence:** If `crypto.getRandomValues` is unavailable, challenge bytes are generated with `Math.random()`. The corresponding test suite reportedly asserts this fallback.
-- **Impact:** A WebAuthn challenge is a security nonce; a predictable challenge weakens ceremony freshness/replay resistance if the fallback can be reached in a runtime that still permits WebAuthn.
-- **Reachability caveat:** Secure-context browsers that expose WebAuthn normally also expose WebCrypto; practical reachability may be very limited. The fallback should nevertheless fail closed rather than advertise cryptographic randomness it does not provide.
-- **Recommended direction:** Throw a clear error when CSPRNG is unavailable; revise tests to assert fail-closed behavior; test supported browsers/WebViews.
-- **Reference:** WebAuthn specification: https://www.w3.org/TR/webauthn-3/
+- **Evidence:** If `crypto.getRandomValues` is unavailable, challenge bytes are generated with `Math.random()`. The browser UI calls `FaceWebauthn.register()` directly, and the module locally generates the challenge; no server-side challenge issuance/consumption or server-side assertion verification was identified in the inspected Face UI/module flow. The test suite explicitly asserts the Math.random fallback.
+- **Impact:** WebAuthn requires the Relying Party to generate unpredictable challenges in a trusted environment and verify that the returned challenge matches. A browser-generated fallback is not a secure Relying Party challenge service. In a fully local/offline product, passkey possession may still be useful as a local gate, but it must not be represented as server-authenticated identity or a remotely verified second factor.
+- **Reachability caveat:** Secure-context browsers that expose WebAuthn normally also expose WebCrypto, so the Math.random branch may be difficult to reach in ordinary supported browsers. This does not remove the architectural concern about who generates and validates the challenge.
+- **Recommended direction:** Fail closed if CSPRNG is unavailable. Decide whether this feature is explicitly a local-device lock or a server-backed RP ceremony. For the latter, generate and store one-time challenges server-side and verify attestation/assertion signatures, origin, RP ID, challenge, and user presence/verification on the trusted backend. Update UI wording to match the actual security boundary.
+- **Reference:** W3C WebAuthn Level 3 requires RP-generated randomized challenges in a trusted environment and challenge matching: https://www.w3.org/TR/webauthn-3/
 - **Validation:** Static inspection PASS; browser integration/reachability test NOT RUN.
 
 ### F-006 — Face encryption salt/IV and fuzzy-secret generation also have Math.random fallbacks
