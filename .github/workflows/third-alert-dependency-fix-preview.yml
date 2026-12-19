@@ -75,10 +75,6 @@ jobs:
         shell: bash
         run: cargo check --locked
 
-      - name: Run core Node.js tests
-        shell: bash
-        run: npm run test:core
-
       - name: Install Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -90,16 +86,15 @@ jobs:
         env:
           PUPPETEER_SKIP_DOWNLOAD: "true"
         run: |
-          set +e
+          set -euo pipefail
           npm update semver --package-lock-only --ignore-scripts --no-audit --no-fund > npm-update-semver.log 2>&1
-          echo "npm semver update exit code: $?" >> dependency-update-status.txt
-          npm ci --ignore-scripts --no-audit --no-fund > npm-ci.log 2>&1
-          echo "npm ci exit code: $?" >> dependency-update-status.txt
+          npm ci --no-audit --no-fund > npm-ci.log 2>&1
           npm ls semver --all --json > npm-semver-tree-after.json
-          echo "npm ls semver exit code: $?" >> dependency-update-status.txt
           npm audit --json > npm-audit-after.json
-          echo "npm audit exit code: $?" >> dependency-update-status.txt
-          set -e
+
+      - name: Run core Node.js tests
+        shell: bash
+        run: npm run test:core
 
       - name: Commit verified lockfile updates
         if: success()
