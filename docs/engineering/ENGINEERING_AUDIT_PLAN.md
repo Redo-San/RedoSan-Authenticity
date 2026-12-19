@@ -227,3 +227,11 @@ Before ending or pausing any session:
 - No application code or workflow behavior changed. Only audit documentation was updated.
 - Phase status: Phase 0 inventory substantially complete; Phase 1 findings register drafted, with remaining ingestion/DOM source-to-sink and storage lifecycle review still open. Phase 2 protocol identified but cannot be scientifically completed without representative licensed/consented datasets and benchmark environment. Phase 3 and 4 remain gated on audit decisions and available acceptance environments.
 - Next action: complete targeted ingestion/storage review, inspect full C2PA and biometric test expectations, then open a documentation-only draft PR to run the repository's actual PR CI matrix and capture its results. Do not claim test success until the run completes.
+
+### 2026-12-20 — Documentation review PR opened
+- Opened draft PR #674: https://github.com/Redo-San/RedoSan-Authenticity/pull/674
+- PR contains documentation only: the persistent plan and preliminary findings register. No runtime/source/dependency/workflow configuration changes.
+- The PR targets `main`; it is intentionally draft and must not be merged without owner review.
+- The expected pull_request CI unit matrix has not yet appeared in the Actions API for the head commit at the time of this update. Do not infer a pass or failure; check again after GitHub dispatch settles.
+- E2E remains push-only according to `.github/workflows/ci.yml`, so a PR event alone will not run the E2E job.
+- Next action: capture PR checks when available; continue remaining file-ingestion, parser, template-storage, and DOM dataflow review. After that, move to evidence-based remediation proposals. Scientific validation remains blocked on representative datasets and must not be fabricated.
