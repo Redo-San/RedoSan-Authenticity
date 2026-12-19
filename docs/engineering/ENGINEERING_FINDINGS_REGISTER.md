@@ -124,3 +124,19 @@
 ## Audit limitations
 
 This register is a static review based on repository source/config and cited standards. It is not a penetration test, formal cryptographic review, C2PA certification, or scientific biometric validation. Any unrun item remains unverified.
+
+### F-010 — Face passkey enrollment can report protection even when template sealing fails or is unavailable
+- **Priority:** High (security-state accuracy); **confidence:** High for the UI control flow.
+- **Affected paths:** `Face_Biometric/face_ui.js` (`handlePasskeyRegister`, around lines 628–695); `Face_Biometric/face_registry.js` (`_sealFace`, `sealAllPlaintext`).
+- **Evidence:** UI explicitly falls back to storing the passkey credential reference in plaintext if PRF is unavailable or PRF encryption fails. It also catches errors from `sealAllPlaintext()`, logs that automatic template encryption was skipped, then continues to display “Passkey saved — this registry is now protected by a second factor.” Registry `_sealFace()` intentionally returns plaintext fields when no vault key is present.
+- **Impact:** User-facing status can claim biometric templates are protected even when they remain plaintext in IndexedDB. This is a security-state mismatch and may lead users to rely on protection that is not active.
+- **Recommended direction:** Model protection state explicitly (PRF-backed encrypted / passkey registered but templates plaintext / sealing failed / locked). Do not show “protected” unless every stored template is confirmed encrypted and decryptable with the current vault key. Offer a clear warning and recovery path; consider transactional sealing/rollback so partial conversion cannot silently leave mixed states.
+- **Validation:** Static control-flow inspection PASS; IndexedDB fault-injection and browser persistence/reload tests NOT RUN.
+
+### F-011 — CLI validation reads entire files without an explicit size ceiling in the shared validator
+- **Priority:** Medium (resource exhaustion; context-dependent); **confidence:** High for inspected function.
+- **Affected path:** `cli/utils.js` (`validateFile`).
+- **Evidence:** `validateFile()` calls `fs.readFileSync(absPath)` for the complete file and performs subsequent content/structure checks; several commands then call `readFileBytes()` again. No size limit is enforced inside this shared validator. Browser upload validation does impose a 200 MiB ceiling in `Style/shared_validation.js`.
+- **Impact:** Processing an unexpectedly large or sparse local file can consume substantial memory/CPU, especially where the command reads the bytes again or decodes the image. Since this is a local CLI input, the threat depends on whether the file is user-selected/trusted; it is not equivalent to a remotely exploitable server upload.
+- **Recommended direction:** Define per-format/per-command maximum byte sizes and decoded dimensions/pixel limits; use stat before reading, avoid duplicate full-buffer reads, and make any explicit override conspicuous. For archive/document formats, include decompressed-size and entry-count limits.
+- **Validation:** Static inspection PASS; large-file stress tests and memory profiling NOT RUN.
