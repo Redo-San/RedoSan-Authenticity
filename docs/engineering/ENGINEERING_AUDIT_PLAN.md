@@ -273,3 +273,11 @@ Before ending or pausing any session:
 - Tests reviewed: `cli/tests/voice_engine_test.js` fakes `generate` synchronously in multiple cases; `cli/tests/voice_template_protection_test.js` tests the crypto helper independently but does not prove VoiceEngine integration with the real asynchronous helper.
 - No source changes made. Integration tests, persistence/reload tests, offline-guessing PoC, and cryptographic review remain NOT RUN.
 - Next action: audit Face/Voice key management and data deletion/retention end-to-end, then propose the first source remediation batch with an explicit API/key lifecycle decision. Do not patch VoiceEngine with an invented or ephemeral secret.
+
+### 2026-12-20 — Biometric model supply-chain review
+- Reviewed Voice ECAPA and WavLM model loaders: both have default SHA-256 digests and enforce them when using their default URLs (or explicit custom digest); this is a positive control.
+- Found F-016 in `Voice_Biometric/voice_antispoof.js`: the model registry includes per-model SHA-256 values, but loader sets `expected = options.modelSha256 || null`; it does not default to `model.sha256`. Therefore the recorded hashes are not enforced during ordinary default loads. Model URLs point at mutable Hugging Face `main` revisions. This is a concrete anti-spoof model integrity gap.
+- Found F-017 in `Face_Biometric/face_engine.js`: default Human model assets are fetched from exact jsDelivr package version 3.3.6, and desktop probes local assets first, but no per-model digest verification was found in the FaceEngine loader. This is a supply-chain hardening opportunity, not proof of a compromised model.
+- Positive control: Voice embedder loaders use expected digest verification and refuse to create a session on mismatch. Preserve this behavior and use it as a pattern.
+- No source changes made. Model hash reproduction, artifact inventory, altered-byte rejection tests, and Tauri offline asset validation remain NOT RUN.
+- Next action: finish retention/deletion/consent behavior and check whether Face/Voice model manifests are complete; then consolidate remediation order with exact test expectations.
