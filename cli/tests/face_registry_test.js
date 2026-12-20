@@ -524,11 +524,10 @@ describe("FaceRegistry — clear", () => {
 
   it("clears registry metadata and drops the session vault key", async () => {
     const { reg } = freshRegistry();
-    const key = {};
-    reg.setVaultKey(key);
+    await reg.addFace("Face", new Float32Array([1]));
+    reg.setVaultKey({});
     await reg.setMeta("passkey", { credentialId: "cred" });
     await reg.setMeta("other", "value");
-    await reg.addFace("Face", new Float32Array([1]));
     await reg.clear();
     assert.equal(reg.hasVaultKey(), false);
     assert.equal(await reg.getMeta("passkey"), null);
@@ -1797,6 +1796,20 @@ describe("FaceRegistry — exportBackup", () => {
     const faces = await reg.getAllFaces();
     assert.equal(faces.length, 1);
     assert.equal(faces[0].label, "Original");
+  });
+
+  it("imports legacy PBKDF2 envelopes without KDF metadata and keeps them encrypted", async () => {
+    const reg = new FaceRegistry({ store: new InMemoryStore() });
+    await reg.open();
+    const env = await pbkdf2Envelope("pw", { label: "Legacy", descriptor: [4] });
+    delete env.kdf;
+    assert.equal(
+      await reg.importBackup(makeBackup([{ encrypted: env }]), "pw"),
+      1,
+    );
+    assert.equal(await reg.isLocked(), true);
+    assert.equal(await reg.unlock("pw"), 1);
+    assert.equal((await reg.getAllFaces())[0].label, "Legacy");
   });
 
   it("refuses exporting locked PBKDF2 rows without a passphrase", async () => {

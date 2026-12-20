@@ -683,7 +683,7 @@ FaceRegistry.prototype.verifyVaultProtection = async function () {
       });
       if (!payload || typeof payload !== "object") return false;
     } else if (
-      !entry.encrypted.kdf ||
+      entry.encrypted.kdf &&
       entry.encrypted.kdf.name !== "PBKDF2"
     ) {
       return false;
@@ -735,7 +735,7 @@ FaceRegistry.prototype.activateVaultKey = async function (key, passkey) {
           }
           staged.push(entry);
         } else if (
-          entry.encrypted.kdf &&
+          !entry.encrypted.kdf ||
           entry.encrypted.kdf.name === "PBKDF2"
         ) {
           _validateBackupEnvelope(entry.encrypted);
@@ -908,7 +908,7 @@ FaceRegistry.prototype.unlock = async function (passphrase) {
       staged.push(e);
       continue;
     }
-    if (!e.encrypted.kdf || e.encrypted.kdf.name !== "PBKDF2") {
+    if (e.encrypted.kdf && e.encrypted.kdf.name !== "PBKDF2") {
       throw new Error("Unsupported encrypted record format");
     }
     plain = await FaceCrypto.decryptJSON(passphrase, e.encrypted);
@@ -1034,9 +1034,22 @@ function _backupPayload(payload, fallbackLabel) {
   };
 }
 
+function _backupBase64ToBytes(value) {
+  var normalized;
+  if (
+    typeof value !== "string" ||
+    !/^[A-Za-z0-9+/_-]*={0,2}$/.test(value) ||
+    value.length % 4 === 1 ||
+    (value.indexOf("=") !== -1 && value.length % 4 !== 0)
+  ) {
+    throw new TypeError("Invalid base64 backup field");
+  }
+  normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  normalized += "=".repeat((4 - (normalized.length % 4)) % 4);
+  return FaceCrypto.base64ToBytes(normalized);
+}
+
 function _validateBackupEnvelope(envelope) {
-  var base64Pattern =
-    /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
   var iv, cipher, salt, kdf;
   if (
     !envelope ||
@@ -1045,15 +1058,13 @@ function _validateBackupEnvelope(envelope) {
     envelope.version !== 1 ||
     typeof envelope.iv !== "string" ||
     typeof envelope.cipher !== "string" ||
-    !base64Pattern.test(envelope.iv) ||
-    !base64Pattern.test(envelope.cipher) ||
     envelope.cipher.length >
       Math.ceil((FaceRegistry.MAX_ENCRYPTED_BYTES * 4) / 3) + 4
   ) {
     throw new TypeError("Invalid encrypted backup entry");
   }
-  iv = FaceCrypto.base64ToBytes(envelope.iv);
-  cipher = FaceCrypto.base64ToBytes(envelope.cipher);
+  iv = _backupBase64ToBytes(envelope.iv);
+  cipher = _backupBase64ToBytes(envelope.cipher);
   if (
     iv.length !== 12 ||
     cipher.length < 16 ||
@@ -1063,20 +1074,22 @@ function _validateBackupEnvelope(envelope) {
   }
   kdf = envelope.kdf;
   if (kdf && kdf.name === "PRF") return "PRF";
-  if (!kdf || kdf.name !== "PBKDF2" || kdf.hash !== "SHA-256") {
+  if (kdf && (kdf.name !== "PBKDF2" || kdf.hash !== "SHA-256")) {
     throw new TypeError("Unsupported encrypted backup format");
   }
   if (
-    !Number.isSafeInteger(kdf.iterations) ||
-    kdf.iterations < FaceCrypto.MIN_KDF_ITERATIONS ||
-    kdf.iterations > FaceCrypto.MAX_KDF_ITERATIONS
+    kdf &&
+    kdf.iterations !== undefined &&
+    (!Number.isSafeInteger(kdf.iterations) ||
+      kdf.iterations < FaceCrypto.MIN_KDF_ITERATIONS ||
+      kdf.iterations > FaceCrypto.MAX_KDF_ITERATIONS)
   ) {
     throw new RangeError("Backup PBKDF2 iteration count is outside supported limits");
   }
-  if (typeof envelope.salt !== "string" || !base64Pattern.test(envelope.salt)) {
+  if (typeof envelope.salt !== "string") {
     throw new TypeError("Invalid encrypted backup salt");
   }
-  salt = FaceCrypto.base64ToBytes(envelope.salt);
+  salt = _backupBase64ToBytes(envelope.salt);
   if (salt.length < 16 || salt.length > 64) {
     throw new RangeError("Encrypted backup salt length is outside supported limits");
   }
@@ -1142,7 +1155,10 @@ FaceRegistry.prototype.exportBackup = async function (passphrase, options) {
             iv: e.encrypted.iv,
             ct: e.encrypted.cipher,
           });
-        } else if (e.encrypted.kdf && e.encrypted.kdf.name === "PBKDF2") {
+        } else if (
+          !e.encrypted.kdf ||
+          e.encrypted.kdf.name === "PBKDF2"
+        ) {
           payload = await FaceCrypto.decryptJSON(passphrase, e.encrypted);
         } else {
           throw new Error("Unsupported encryption on entry");

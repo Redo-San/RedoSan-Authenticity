@@ -483,7 +483,6 @@ Before ending or pausing any session:
 - Updated the desktop asset manifest with the exact SHA-256 and byte size of the patched vendor bundle. Added a network-free test that stubs Fetch and verifies HTTP 404 mapping through the original calendar method, proving the bundle loads without the obsolete package.
 - Validation status: source and regression test staged; CI execution and browser-calendar integration remain PENDING. The bundle remains the legacy 0.4.9 protocol implementation, so F-032 remains open for upstream maintenance/interoperability review.
 
-
 ### 2026-12-20 — CI failure closure and face-registry lifecycle remediation staged
 
 - Re-ran the workflows on audit-branch head c6d58007390529606f5d33c2946e3765b89a0752. The formerly failing CLI suite, ESLint Review, Markdownlint, CSpell, CI, Reviewdog, and PR Size Label checks all completed successfully. CLI suite: 920/920 tests passed on Node 24 and Node 26. CI unit suite: 2,735/2,735 tests passed on Node 24. Reviewdog and PR Size Label no longer failed on the transient GitHub HTTP 503 responses. These results apply to the current head only; the earlier failed runs remain immutable historical records.
