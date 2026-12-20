@@ -556,3 +556,5 @@ Before ending or pausing any session:
 - Raw-header follow-up detail: the CLI and browser also reject a cryptographically valid header whose embedded Merkle root does not equal the exact OTS timestamp-tree message. The test fixtures use non-repeating digest bytes so endian regressions cannot pass accidentally.
 
 - Raw-header validation checkpoint: the first Actions run passed 924/924 CLI tests on Node 24 and Node 26 and passed Prettier, CSpell, Markdownlint, Gitleaks, and Reviewdog. ESLint found two new `unicorn/no-array-reverse` errors because reversing the SHA256d byte array mutated it. Both paths were changed to use `toReversed()`; CI/ESLint must be rerun on the corrected head.
+
+- The first ESLint correction used `toReversed()` on a Node Buffer digest; Node returns a plain Uint8Array from that method, whose `toString("hex")` is not hexadecimal. Node 26's raw-header integration test exposed this. The CLI now explicitly wraps the non-mutating reversed bytes in `Buffer.from(...)` before hex encoding. This preserves the non-mutating rule and the exact Bitcoin display-hash representation; fresh Actions validation is required.

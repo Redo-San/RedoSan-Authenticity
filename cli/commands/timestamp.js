@@ -220,12 +220,13 @@ OpenTimestamps.verifyAttestation = function (attestation, msg, options) {
       }
       const header = Buffer.from(headerHex, "hex");
       const firstHash = crypto.createHash("sha256").update(header).digest();
-      const blockHash = crypto
-        .createHash("sha256")
-        .update(firstHash)
-        .digest()
-        .toReversed()
-        .toString("hex");
+      const blockHash = Buffer.from(
+        crypto
+          .createHash("sha256")
+          .update(firstHash)
+          .digest()
+          .toReversed(),
+      ).toString("hex");
       if (blockHash !== hash) {
         throw new Error(
           "Bitcoin block header hash does not match the indexed block hash",
