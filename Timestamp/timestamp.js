@@ -19,7 +19,7 @@
 // module. Never treat a matching file hash as proof of a timestamp.
 function getOtsClient() {
   var client =
-    typeof OpenTimestamps !== "undefined" ? OpenTimestamps : null;
+    typeof OpenTimestamps === "undefined" ? null : OpenTimestamps;
   if (
     client &&
     client.DetachedTimestampFile &&
@@ -436,7 +436,7 @@ async function handleOtsVerify() {
     );
     var message;
     switch (result.status) {
-      case "verified_blockchain_attestation":
+      case "verified_blockchain_attestation": {
         message =
           "✓ Bitcoin block-header attestation VERIFIED.\n\nBlock height: " +
           result.bitcoin.height +
@@ -448,36 +448,43 @@ async function handleOtsVerify() {
           result.proofHash +
           "\n\nVerification used an Esplora light-client block-header lookup. A remote explorer is not an independent full-node consensus check.";
         break;
-      case "pending_calendar_attestation":
+      }
+      case "pending_calendar_attestation": {
         message =
           "PENDING: The file hash matches the proof, but no Bitcoin block-header attestation has been verified. This is not a verified blockchain timestamp.\n\nFile SHA-256: " +
           result.fileHash +
           "\n.ots SHA-256: " +
           result.proofHash;
         break;
-      case "hash_mismatch":
+      }
+      case "hash_mismatch": {
         message =
           "✗ HASH MISMATCH: the file bytes do not match the .ots commitment.\n\nFile SHA-256: " +
           result.fileHash +
           "\n.ots SHA-256: " +
           result.proofHash;
         break;
-      case "hash_matches_only":
+      }
+      case "hash_matches_only": {
         message =
           "HASH MATCH ONLY: the file bytes match the commitment, but no timestamp attestation was found. A matching hash alone does not prove when the file existed.";
         break;
-      case "unsupported_attestation":
+      }
+      case "unsupported_attestation": {
         message =
           "NOT VERIFIED: the proof contains an attestation type this client cannot validate.";
         break;
-      case "attestation_not_verified":
+      }
+      case "attestation_not_verified": {
         message =
           "NOT VERIFIED: the proof contains a Bitcoin block-header attestation, but it was not successfully validated.";
         break;
-      default:
+      }
+      default: {
         message =
           "NOT VERIFIED: " +
           (result.error || "the proof could not be parsed or validated.");
+      }
     }
     setText("ts-output", message);
   } catch (error) {

@@ -6,6 +6,8 @@ const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const OpenTimestamps = require("../../vendor/opentimestamps.min.js");
+const vendorCalendarGetTimestamp =
+  OpenTimestamps.Calendar.RemoteCalendar.prototype.getTimestamp;
 const { runTimestamp, upgradeOts, otsParse } = require("../commands/timestamp");
 
 function makeProof(fileBytes, kind) {
@@ -51,6 +53,32 @@ async function quietly(fn) {
     process.exitCode = oldExitCode;
   }
 }
+
+describe("OpenTimestamps vendor transport", () => {
+  it("uses fetch without the obsolete request package and maps HTTP 404", async () => {
+    const originalFetch = globalThis.fetch;
+    let observed = null;
+    globalThis.fetch = async function (url, options) {
+      observed = { url: String(url), options: options };
+      return new Response("calendar commitment not found", { status: 404 });
+    };
+    const calendar = new OpenTimestamps.Calendar.RemoteCalendar(
+      "https://calendar.example",
+    );
+    calendar.timeout = 1000;
+    try {
+      await assert.rejects(
+        vendorCalendarGetTimestamp.call(calendar, new Uint8Array([1])),
+        (error) => error.name === "CommitmentNotFoundError",
+      );
+      assert.ok(observed);
+      assert.equal(observed.options.redirect, "error");
+      assert.match(observed.url, /^https:\/\/calendar\.example\/timestamp\//);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
 
 describe("OpenTimestamps CLI — protocol parser", () => {
   it("parses a valid pending proof and exposes its attestation", () => {
