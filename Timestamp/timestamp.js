@@ -279,7 +279,7 @@ async function verifyOtsBitcoinHeader(entry) {
     await crypto.subtle.digest("SHA-256", firstHash),
   );
   var computedBlockHash = Array.from(secondHash)
-    .reverse()
+    .toReversed()
     .map(function (byte) {
       return byte.toString(16).padStart(2, "0");
     })

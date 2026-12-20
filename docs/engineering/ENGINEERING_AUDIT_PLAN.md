@@ -554,3 +554,5 @@ Before ending or pausing any session:
 - Regression tests use non-palindromic digest bytes to exercise endianness and reject a raw header whose hash does not match the indexed block ID. Actions and independent Python-client interoperability are PENDING for this batch.
 
 - Raw-header follow-up detail: the CLI and browser also reject a cryptographically valid header whose embedded Merkle root does not equal the exact OTS timestamp-tree message. The test fixtures use non-repeating digest bytes so endian regressions cannot pass accidentally.
+
+- Raw-header validation checkpoint: the first Actions run passed 924/924 CLI tests on Node 24 and Node 26 and passed Prettier, CSpell, Markdownlint, Gitleaks, and Reviewdog. ESLint found two new `unicorn/no-array-reverse` errors because reversing the SHA256d byte array mutated it. Both paths were changed to use `toReversed()`; CI/ESLint must be rerun on the corrected head.

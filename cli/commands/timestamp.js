@@ -224,7 +224,7 @@ OpenTimestamps.verifyAttestation = function (attestation, msg, options) {
         .createHash("sha256")
         .update(firstHash)
         .digest()
-        .reverse()
+        .toReversed()
         .toString("hex");
       if (blockHash !== hash) {
         throw new Error(
