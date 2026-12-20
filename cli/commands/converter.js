@@ -8,12 +8,17 @@ const { commitFileAtomic } = require("../utils");
  * until a complete staged output is ready.
  * @param {string} filePath - Input file path.
  * @param {object} opts - Conversion options.
- * @returns {Promise<void>}
+ * @returns {Promise<void>} Resolves after conversion output is atomically committed or an error is reported.
  */
 async function runConverter(filePath, opts) {
   const options = opts || {};
   const absPath = path.resolve(filePath);
-  if (!fs.existsSync(absPath)) {
+  try {
+    // The CLI intentionally validates a caller-selected local input path.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Input paths are explicit CLI arguments.
+    await fs.promises.access(absPath);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
     console.error("File not found:", absPath);
     process.exitCode = 1;
     return;

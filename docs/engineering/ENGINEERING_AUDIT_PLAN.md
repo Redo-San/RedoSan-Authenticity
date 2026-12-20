@@ -540,3 +540,7 @@ Before ending or pausing any session:
 - The first Reviewdog pass identified additional non-blocking diagnostics in the changed files after the two blocking ESLint errors were isolated: missing return descriptions on timestamp helpers, a default value embedded in a JSDoc parameter, unused watermark imports, and filesystem-input calls that are necessarily parameterized by explicit CLI paths.
 - Added the missing return/parameter documentation, removed unused imports, and placed narrowly scoped security-rule annotations only on the explicit CLI input reads. The shared output-path writer remains protected by exclusive staging and atomic publication; no global lint rule was disabled.
 - The first CLI matrix completed successfully on Node 24 and Node 26 with 922 tests passing per run. CodeQL, Semgrep, Markdownlint, CSpell, Spell Check, Prettier, JavaScript syntax, PR title, branch-name, PR-size-label, Knip, and Reviewdog service runs passed. The ESLint Review and aggregate Lint failures were from the first head and are being rechecked on the follow-up commits; CI unit jobs were still running at the time of this entry.
+
+### 2026-12-20 — Converter input-path reviewdog correction
+
+- The unresolved converter review thread pointed to a remaining `fs.existsSync(absPath)` check on a caller-supplied input path. Replaced it with asynchronous `fs.promises.access`, preserving the existing ENOENT user-facing error and propagating other filesystem failures. The filesystem mock in the converter command tests already models the promise-based access contract.
