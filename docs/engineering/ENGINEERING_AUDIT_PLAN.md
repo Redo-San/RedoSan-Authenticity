@@ -357,3 +357,12 @@ Before ending or pausing any session:
 - No pull_request workflow runs were returned for the latest audit head. The previously observed large queued Actions backlog remains the last concrete run-state evidence; no successful CI baseline is available.
 - Before any source remediation, reconcile the one-commit `main` update into the audit/remediation work branch and rerun/retrigger the required baseline. No synchronization merge was performed in this checkpoint, and no changes were made to `main`.
 - The findings register currently contains F-001 through F-027.
+
+
+### 2026-12-20 — PR/Actions revalidation and failed-check tracking
+- Re-fetched PR #674. It remains open and Draft; head is still `42049a181d28e386f19afb2c88386efd2511e6bf`. Base has advanced to `6ec2980ece5dec90a2a22b203a2418876792594a` (the branch comparison must be refreshed before any future source changes).
+- Re-read the current `main/package.json` and timestamp command/test files. The CLI timestamp test is wired through `test:ts` and the main `test` script. The existing command test currently treats a bare 65-byte header/version/hash receipt as a successful verification; this directly confirms that F-027 is also encoded as a positive test expectation, not merely an implementation concern.
+- Enumerated the latest Actions runs for the audit branch. For head `42049...`, the CI, Security, and most static-analysis workflows are QUEUED; two optional AI review workflows are SKIPPED. No completed failure or success is yet available for this head. On the immediately preceding head `40738fc5...`, four runs (Status Branch Guard, Containers, Accessibility, Performance) were CANCELLED; these are not test failures and do not provide a valid pass/fail baseline. One older run on `e81af799...` was also cancelled.
+- Important distinction for remediation: do not label cancelled/queued runs as failed. Continue tracking every completed `failure`/ `timed_out`/ `action_required` result by head SHA and workflow, inspect its job logs, and fix only reproducible causes on the audit branch. Re-run checks after fixes and record the exact new head SHA.
+- No workflow was rerun, no application code changed, and no changes were made to `main`.
+- Next action: continue the CLI evidence-boundary audit (report serialization, output path handling, overwrite/partial-write behavior, and report provenance), then append any substantiated findings and the per-commit Actions failure ledger. The current Actions backlog is still queued, so baseline CI remains NOT RUN/INCOMPLETE.
