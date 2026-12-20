@@ -577,3 +577,5 @@ Before ending or pausing any session:
 - Added regression tests for repeated operations in a fork, overlong varuint encodings, and out-of-range Bitcoin heights in both execution paths.
 - Upstream evidence: official release notes for `python-opentimestamps-v0.5.0` and `opentimestamps-client-v0.8.0`; upstream JavaScript repository history and npm package metadata. The reported npm dependency audit findings are not equated with vulnerabilities in the locally bundled artifact because its transport and packaging differ.
 - Validation: NOT RUN yet on this follow-up commit. Require CLI matrix, browser tests, ESLint/Reviewdog, Markdownlint, CodeQL, and independent Python 0.5.0 interoperability before closing F-032.
+
+- Added a dedicated CI interoperability job using the official `opentimestamps 0.5.0` Python library. It generates a JavaScript proof with Calendar + Bitcoin attestations on the same message, verifies it against a synthetic 80-byte header, and confirms the Python parser rejects a duplicate-operation fork. The job's first result is pending.

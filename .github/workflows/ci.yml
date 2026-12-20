@@ -83,3 +83,24 @@ jobs:
       - name: npm audit
         run: npm audit
         continue-on-error: true
+
+  ots-python-interop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Use Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Create OpenTimestamps interoperability fixtures
+        run: node cli/tests/ots_interop_fixture.js "$RUNNER_TEMP/ots-interop"
+      - name: Install official OpenTimestamps Python 0.5.0
+        run: python3 -m pip install --disable-pip-version-check --no-cache-dir "opentimestamps==0.5.0"
+      - name: Verify JavaScript proofs with the official Python client library
+        run: python3 cli/tests/ots_python_interop_test.py "$RUNNER_TEMP/ots-interop"
