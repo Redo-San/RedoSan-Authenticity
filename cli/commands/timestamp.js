@@ -41,6 +41,28 @@ if (!otsStreamDeserialization.prototype.__redoSanStrictVaruint) {
   };
   otsStreamDeserialization.prototype.__redoSanStrictVaruint = true;
 }
+if (!OpenTimestamps.Timestamp || typeof OpenTimestamps.Timestamp.deserialize !== "function") {
+  throw new Error("OpenTimestamps timestamp parser API is unavailable");
+}
+if (!OpenTimestamps.Timestamp.__redoSanDepthLimit) {
+  const originalTimestampDeserialize = OpenTimestamps.Timestamp.deserialize;
+  let timestampDeserializeDepth = 0;
+  OpenTimestamps.Timestamp.deserialize = function (ctx, initialMsg) {
+    timestampDeserializeDepth++;
+    if (timestampDeserializeDepth > 256) {
+      timestampDeserializeDepth--;
+      throw new OpenTimestamps.Context.RecursionLimitError(
+        "OpenTimestamps timestamp tree exceeds the 256-node recursion limit",
+      );
+    }
+    try {
+      return originalTimestampDeserialize.call(this, ctx, initialMsg);
+    } finally {
+      timestampDeserializeDepth--;
+    }
+  };
+  OpenTimestamps.Timestamp.__redoSanDepthLimit = true;
+}
 OpenTimestamps.Utils.randBytes = (length) =>
   Array.from(crypto.randomBytes(length));
 OpenTimestamps.Utils.randString = (length) =>

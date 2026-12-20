@@ -82,6 +82,28 @@ function getOtsClient() {
     };
     contextPrototype.__redoSanStrictVaruint = true;
   }
+  if (!client.Timestamp || typeof client.Timestamp.deserialize !== "function") {
+    throw new Error("OpenTimestamps timestamp parser API is unavailable");
+  }
+  if (!client.Timestamp.__redoSanDepthLimit) {
+    var originalTimestampDeserialize = client.Timestamp.deserialize;
+    var timestampDeserializeDepth = 0;
+    client.Timestamp.deserialize = function (ctx, initialMsg) {
+      timestampDeserializeDepth++;
+      if (timestampDeserializeDepth > 256) {
+        timestampDeserializeDepth--;
+        throw new client.Context.RecursionLimitError(
+          "OpenTimestamps timestamp tree exceeds the 256-node recursion limit",
+        );
+      }
+      try {
+        return originalTimestampDeserialize.call(this, ctx, initialMsg);
+      } finally {
+        timestampDeserializeDepth--;
+      }
+    };
+    client.Timestamp.__redoSanDepthLimit = true;
+  }
       return client;
     }
     throw new Error("OpenTimestamps secure utility API is unavailable");

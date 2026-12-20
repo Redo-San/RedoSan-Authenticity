@@ -56,6 +56,26 @@ function makeDuplicateOperationProof(fileBytes) {
   return Buffer.from(detached.serializeToBytes());
 }
 
+function makeDeepProof(fileBytes, depth) {
+  const detached = OpenTimestamps.DetachedTimestampFile.fromBytes(
+    new OpenTimestamps.Ops.OpSHA256(),
+    fileBytes,
+  );
+  let current = detached.timestamp;
+  for (let index = 0; index < depth; index++) {
+    const operation = new OpenTimestamps.Ops.OpAppend([0x01]);
+    const child = new OpenTimestamps.Timestamp(operation.call(current.msg));
+    current.ops.set(operation, child);
+    current = child;
+  }
+  current.attestations.push(
+    new OpenTimestamps.Notary.PendingAttestation(
+      "https://a.pool.opentimestamps.org",
+    ),
+  );
+  return Buffer.from(detached.serializeToBytes());
+}
+
 function withTempDir(fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "redosan-ots-test-"));
   return Promise.resolve()
@@ -160,6 +180,20 @@ describe("OpenTimestamps CLI — protocol parser", () => {
     Buffer.from([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]).copy(malformed, 31);
     proof.copy(malformed, 40, 32);
     assert.throws(() => otsParse(malformed));
+
+    const unsafeInteger = Buffer.alloc(proof.length + 7);
+    proof.copy(unsafeInteger, 0, 0, 31);
+    Buffer.from([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x10]).copy(
+      unsafeInteger,
+      31,
+    );
+    proof.copy(unsafeInteger, 39, 32);
+    assert.throws(() => otsParse(unsafeInteger), /safe integer range/);
+  });
+
+  it("rejects timestamp trees deeper than 256 nodes", () => {
+    const proof = makeDeepProof(Buffer.from("deep timestamp tree fixture"), 256);
+    assert.throws(() => otsParse(proof), /256-node recursion limit/);
   });
 
   it("rejects a Bitcoin block height outside the 32-bit protocol range", async () => {

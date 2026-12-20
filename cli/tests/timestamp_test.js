@@ -67,6 +67,25 @@ function makeDuplicateOperationProof(fileBytes) {
   return new Uint8Array(detached.serializeToBytes());
 }
 
+function makeDeepProof(fileBytes, depth) {
+  const client = globalThis.OpenTimestamps;
+  const detached = client.DetachedTimestampFile.fromBytes(
+    new client.Ops.OpSHA256(),
+    fileBytes,
+  );
+  let current = detached.timestamp;
+  for (let index = 0; index < depth; index++) {
+    const operation = new client.Ops.OpAppend([0x01]);
+    const child = new client.Timestamp(operation.call(current.msg));
+    current.ops.set(operation, child);
+    current = child;
+  }
+  current.attestations.push(
+    new client.Notary.PendingAttestation("https://a.pool.opentimestamps.org"),
+  );
+  return new Uint8Array(detached.serializeToBytes());
+}
+
 function makeBitcoinHeader(merkleRoot, timestamp) {
   const header = Buffer.alloc(80);
   header.writeInt32LE(4, 0);
@@ -160,6 +179,18 @@ describe("Timestamp — OpenTimestamps protocol parsing", () => {
     malformed.set([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80], 31);
     malformed.set(proof.slice(32), 40);
     assert.throws(() => otsParse(malformed));
+
+    const unsafeInteger = new Uint8Array(proof.length + 7);
+    unsafeInteger.set(proof.slice(0, 31), 0);
+    unsafeInteger.set([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x10], 31);
+    unsafeInteger.set(proof.slice(32), 39);
+    assert.throws(() => otsParse(unsafeInteger), /safe integer range/);
+  });
+
+  it("rejects timestamp trees deeper than 256 nodes", () => {
+    const fileBytes = new TextEncoder().encode("deep timestamp tree fixture");
+    const proof = makeDeepProof(fileBytes, 256);
+    assert.throws(() => otsParse(proof), /256-node recursion limit/);
   });
 
   it("rejects a Bitcoin block height outside the 32-bit protocol range", async () => {
