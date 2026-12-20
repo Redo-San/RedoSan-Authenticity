@@ -340,3 +340,12 @@ Before ending or pausing any session:
 - The browser path uses the official `@contentauth/c2pa-web` SDK and is architecturally separate from the custom CLI JSON path; do not conflate their implementation findings. The browser verifier's disabled trust policy remains a separate semantic/UI issue.
 - No application code changed. Official C2PA verifier interoperability, trusted/untrusted chain fixtures, and CLI signature round-trip/tamper tests remain NOT RUN.
 - The audit register now contains F-001 through F-026. The next review should cover CLI output-path safety/atomicity and report serialization, then consolidate remediation into distinct work packages: (1) replace or relabel custom CLI C2PA format, (2) separate signature validity from identity trust in browser UI, (3) define production signer/key custody and test-only credential removal, and (4) add reproducible independent interoperability tests.
+
+
+### 2026-12-20 — OpenTimestamps proof-verification review
+- Reviewed `cli/commands/timestamp.js` and `cli/tests/timestamp_command_test.js`.
+- Added F-027: the fallback `otsBuildDetached()` deliberately creates only an OTS header/version/hash receipt when calendar aggregators are unreachable. `otsParse()` extracts only that header and digest; it ignores the operation/attestation portion. `runVerify()` then compares the file digest and reports “Verified!” without requiring a pending calendar attestation or a Bitcoin block-header attestation. Thus matching bytes are being conflated with a valid timestamp proof. The test suite covers creation of an incomplete receipt but does not ensure that verification rejects or labels it incomplete.
+- Official OpenTimestamps client documentation distinguishes incomplete calendar receipts from completed Bitcoin-anchored proofs and describes the verification/upgrade process: https://github.com/opentimestamps/opentimestamps-client/blob/master/README.md.
+- Added F-027 at Critical priority. This finding should be treated as a first remediation candidate because it can produce a false positive in a core evidence workflow.
+- No source changes or tests executed. Parser reproduction and official-client interoperability remain NOT RUN.
+- The audit register now contains F-001 through F-027. The next checkpoint is to revalidate the PR head and Actions state, then complete report output and CLI evidence-boundary review before preparing a prioritized remediation proposal.
