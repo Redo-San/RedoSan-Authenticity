@@ -502,8 +502,15 @@ Before ending or pausing any session:
 
 - Latest face-registry CI attempt on 0182581: the dedicated CLI suite and static/security checks passed; the unit job ran 1,099 tests with 1,098 passing and one failing because the new legacy-envelope test referenced a nonexistent makeBackup helper. The test now uses an explicit versioned backup fixture. The corrected face batch and the atomic CLI output changes are awaiting a fresh CI run.
 
-
 ### F-031 follow-up
 
 - The converter now uses a private same-filesystem staging directory and argument-array process invocation for sharp, ImageMagick, and FFmpeg; it commits only completed output via `commitFileAtomic`, refuses overwrite unless `--force` is explicit, and fails closed if no real conversion backend succeeds.
 - Converter tests cover shell metacharacters as literal arguments, backend failure, atomic commit calls, and staging cleanup.
+
+### 2026-12-20 — Root-cause closure for the supplied workflow failures
+
+- The CLI loader failure came from the legacy OpenTimestamps bundle's Node transport path pulling in the deprecated `request` dependency through `request-promise`. The vendored transport adapter was replaced with a fetch-based implementation; the application no longer installs or reintroduces the deprecated `request` package.
+- The two timestamp unit failures were not protocol regressions: one assertion still expected the pre-hardening error text, and the upgrade test did not account for attestations nested beneath timestamp operation nodes. The expected error was aligned with fail-closed behavior and attestation traversal now recursively inspects the protocol tree.
+- ESLint's blocking errors in the timestamp command were corrected rather than suppressed. CSpell's protocol/network terms were added to the project dictionary, and the audit Markdown's MD012 spacing violations were removed.
+- The PR Size Label failure and one Reviewdog failure were GitHub API HTTP 503 responses, not source-code findings. PR Size Label now retries transient 429/5xx responses with bounded backoff. Reviewdog passed on a subsequent head; retain the distinction that a future GitHub 503 is an infrastructure transient, not an ESLint pass/fail result.
+- On the pre-converter-hardening head `be80dfe7`, all 43 pull-request checks had completed as 41 successes and 2 intentionally skipped AI-analysis jobs. Subsequent converter hardening introduced test-fixture mismatches and Markdown formatting errors in the new follow-up; these are being corrected and must be revalidated on the current head before the PR is considered green.

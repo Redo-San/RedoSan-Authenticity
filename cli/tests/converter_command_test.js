@@ -155,7 +155,7 @@ describe("Converter Command — runConverter", () => {
 
   it("fails closed when no image conversion backend succeeds", async () => {
     const cmd = loadCmd({
-      existsSync: (candidate) => candidate === path.resolve("input.mp4"),
+      existsSync: (candidate) => candidate === path.resolve("input.jpg"),
       execFileSync: () => {
         throw new Error("backend unavailable");
       },
@@ -195,13 +195,13 @@ describe("Converter Command — runConverter", () => {
       output: "/tmp/output.avi",
     });
     assert.equal(cmd.commitCalls.length, 0);
-    assert.ok(cmd.errLines.some((line) => line.includes("FFmpeg conversion")));
+    assert.ok(cmd.errLines.some((line) => line.includes("FFmpeg unavailable")));
   });
 
   it("passes shell metacharacters as literal input arguments", async () => {
     const maliciousName = 'input"; touch /tmp/redosan-shell-injection; ".jpg';
     const cmd = loadCmd({
-      existsSync: (candidate) => candidate === path.resolve("input.jpg"),
+      existsSync: (candidate) => candidate === path.resolve(maliciousName),
       execFileSync: (command) => {
         if (command === "magick") return Buffer.from("converted");
         throw new Error("unexpected executable");
