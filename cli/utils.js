@@ -306,6 +306,10 @@ function readPdfText(filePath) {
  * @param {{force?: boolean}} [options] - Explicit overwrite policy.
  * @returns {string} Absolute output path.
  */
+// This helper intentionally accepts a caller-selected CLI output path. The path
+// is resolved once; temporary files are generated as exclusive siblings, and
+// publication uses an atomic link/rename rather than following an output symlink.
+/* eslint-disable security/detect-non-literal-fs-filename -- Explicit CLI output destinations and generated same-directory staging paths are required here. */
 function writeFileAtomic(filePath, content, options) {
   const opts = options || {};
   const absPath = path.resolve(filePath);
@@ -374,6 +378,8 @@ function writeFileAtomic(filePath, content, options) {
   }
 }
 
+/* eslint-enable security/detect-non-literal-fs-filename */
+
 /**
  * Atomically commit a completed file produced by an external tool.
  * The staging file must reside on the same filesystem as the destination.
@@ -382,6 +388,9 @@ function writeFileAtomic(filePath, content, options) {
  * @param {{force?: boolean}} [options] - Explicit overwrite policy.
  * @returns {string} Absolute destination path.
  */
+// Staged and destination paths are explicit CLI paths; staging is verified as
+// a regular file on the destination filesystem before atomic publication.
+/* eslint-disable security/detect-non-literal-fs-filename -- Explicit CLI destination and validated staging paths are required here. */
 function commitFileAtomic(stagedPath, filePath, options) {
   const opts = options || {};
   const staged = path.resolve(stagedPath);
@@ -431,6 +440,7 @@ function commitFileAtomic(stagedPath, filePath, options) {
   return destination;
 }
 
+/* eslint-enable security/detect-non-literal-fs-filename */
 
 /**
  * Write a text string to a file
@@ -444,8 +454,9 @@ function writeFileText(filePath, content, options) {
 }
 
 /**
- * Get file info (name, size, type)
- * @param filePath
+ * Get file info (name, size, type).
+ * @param {string} filePath - Path to the input file.
+ * @returns {{name: string, size: number, type: string, ext: string}} File metadata.
  */
 function getFileInfo(filePath) {
   const absPath = path.resolve(filePath);
@@ -479,6 +490,27 @@ function getFileInfo(filePath) {
 }
 
 /**
+ * Resolve a CLI output path, placing a conventional filename inside a directory.
+ * A missing destination is treated as a file path; other filesystem errors
+ * are propagated rather than silently converted into a fallback.
+ * @param {string} outputPath - User-selected output path.
+ * @param {string} defaultName - Filename to use when outputPath is a directory.
+ * @returns {Promise<string>} Absolute output file path.
+ */
+async function resolveOutputPath(outputPath, defaultName) {
+  const resolved = path.resolve(outputPath);
+  try {
+    // CLI output paths are explicit caller-selected filesystem destinations.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- This helper must inspect the selected output path.
+    const stat = await fs.promises.stat(resolved);
+    return stat.isDirectory() ? path.join(resolved, defaultName) : resolved;
+  } catch (error) {
+    if (error.code === "ENOENT") return resolved;
+    throw error;
+  }
+}
+
+/**
  * Hash using Node.js crypto (replaces crypto.subtle for CLI)
  * @param algo
  * @param data
@@ -505,9 +537,11 @@ function loadImageData(filePath) {
 }
 
 /**
- * Save an ImageData to a PNG file
- * @param imageData
- * @param outputPath
+ * Save an ImageData object as a PNG file.
+ * @param {{width: number, height: number, data?: Uint8ClampedArray}} imageData - Canvas image data.
+ * @param {string} outputPath - Destination PNG path.
+ * @param {{force?: boolean}} [options] - Explicit overwrite policy.
+ * @returns {string} Absolute path of the saved PNG.
  */
 function saveImageData(imageData, outputPath, options) {
   const { createCanvas } = require("canvas");
@@ -519,8 +553,9 @@ function saveImageData(imageData, outputPath, options) {
 }
 
 /**
- * Format bytes to human-readable
- * @param bytes
+ * Format a byte count as a human-readable size.
+ * @param {number} bytes - Non-negative byte count.
+ * @returns {string} Formatted byte size.
  */
 function fmtSize(bytes) {
   if (bytes < 1024) return bytes + " B";
@@ -529,9 +564,10 @@ function fmtSize(bytes) {
 }
 
 /**
- * Output results — prints to console and optionally saves to file
- * @param text
- * @param opts
+ * Print results and optionally persist them to a file.
+ * @param {string|object} text - Result content to display and save.
+ * @param {{json?: boolean, output?: string, force?: boolean}} [opts] - Output options.
+ * @returns {void}
  */
 function outputResult(text, opts) {
   opts = opts || {};
@@ -972,6 +1008,7 @@ module.exports = {
   commitFileAtomic,
   readFileArrayBuffer,
   getFileInfo,
+  resolveOutputPath,
   hashNode,
   loadImageData,
   saveImageData,

@@ -10,7 +10,6 @@ const {
   getFileInfo,
   fmtSize,
   saveImageData,
-  loadImageData,
   validateFile,
   stripC2PA,
   writeFileAtomic,
@@ -812,11 +811,12 @@ async function doExtract(
 }
 
 /**
- *
- * @param data
- * @param outputFile
- * @param algoName
- * @param _algoName
+ * Persist or display data extracted from a watermark.
+ * @param {Buffer|Uint8Array} data - Extracted watermark payload.
+ * @param {string|undefined} outputFile - Optional destination path.
+ * @param {string} _algoName - Algorithm identifier retained for call compatibility.
+ * @param {{force?: boolean}} opts - Output overwrite options.
+ * @returns {void}
  */
 function writeExtracted(data, outputFile, _algoName, opts) {
   if (outputFile) {

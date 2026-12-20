@@ -8,7 +8,12 @@ const crypto = require("node:crypto");
 const OpenTimestamps = require("../../vendor/opentimestamps.min.js");
 const vendorCalendarGetTimestamp =
   OpenTimestamps.Calendar.RemoteCalendar.prototype.getTimestamp;
-const { runTimestamp, upgradeOts, otsParse } = require("../commands/timestamp");
+const {
+  runTimestamp,
+  upgradeOts,
+  otsParse,
+  getAttestationState,
+} = require("../commands/timestamp");
 
 function makeProof(fileBytes, kind) {
   const hash = crypto.createHash("sha256").update(fileBytes).digest();
@@ -16,13 +21,14 @@ function makeProof(fileBytes, kind) {
     new OpenTimestamps.Ops.OpSHA256(),
     new Uint8Array(hash),
   );
-  if (kind === "pending") {
+  if (kind === "pending" || kind === "both") {
     detached.timestamp.attestations.push(
       new OpenTimestamps.Notary.PendingAttestation(
         "https://a.pool.opentimestamps.org",
       ),
     );
-  } else if (kind === "bitcoin") {
+  }
+  if (kind === "bitcoin" || kind === "both") {
     detached.timestamp.attestations.push(
       new OpenTimestamps.Notary.BitcoinBlockHeaderAttestation(840000),
     );
@@ -132,23 +138,14 @@ describe("OpenTimestamps CLI — protocol parser", () => {
     assert.throws(() => otsParse(bare));
   });
 
-  it("loads the bundled client and treats PendingAttestation as unverified", async () => {
+  it("loads the bundled client and classifies PendingAttestation as unverified", () => {
     const proof = makeProof(Buffer.from("client compatibility"), "pending");
     const parsed = otsParse(proof);
-    const original = OpenTimestamps.DetachedTimestampFile.fromBytes(
-      parsed.detached.fileHashOp,
-      Buffer.from("client compatibility"),
+    assert.equal(
+      getAttestationState(parsed.attestations),
+      "pending_calendar_attestation",
     );
-    const originalUpgradeTimestamp = OpenTimestamps.upgradeTimestamp;
-    OpenTimestamps.upgradeTimestamp = async () => false;
-    try {
-      const result = await OpenTimestamps.verify(parsed.detached, original, {
-        timeout: 100,
-      });
-      assert.deepEqual(result, {});
-    } finally {
-      OpenTimestamps.upgradeTimestamp = originalUpgradeTimestamp;
-    }
+    assert.equal(typeof OpenTimestamps.verifyAttestation, "function");
   });
 });
 
@@ -245,16 +242,21 @@ describe("OpenTimestamps CLI — verify", () => {
       const bytes = Buffer.from("pending verification");
       fs.writeFileSync(filePath, bytes);
       fs.writeFileSync(proofPath, makeProof(bytes, "pending"));
-      const originalVerify = OpenTimestamps.verify;
-      OpenTimestamps.verify = async () => ({});
+      const originalUpgrade = OpenTimestamps.upgrade;
+      let upgradeCalls = 0;
+      OpenTimestamps.upgrade = async () => {
+        upgradeCalls++;
+        return false;
+      };
       try {
         const { value: result, exitCode } = await quietly(() =>
           runTimestamp("verify", filePath, { output: proofPath }),
         );
         assert.equal(result.status, "pending_calendar_attestation");
+        assert.equal(upgradeCalls, 1);
         assert.equal(exitCode, 2);
       } finally {
-        OpenTimestamps.verify = originalVerify;
+        OpenTimestamps.upgrade = originalUpgrade;
       }
     }));
 
@@ -265,20 +267,76 @@ describe("OpenTimestamps CLI — verify", () => {
       const bytes = Buffer.from("block anchored");
       fs.writeFileSync(filePath, bytes);
       fs.writeFileSync(proofPath, makeProof(bytes, "bitcoin"));
-      const originalVerify = OpenTimestamps.verify;
-      OpenTimestamps.verify = async () => ({
-        bitcoin: { height: 840000, attestedTime: 1710000000 },
+      const originalUpgrade = OpenTimestamps.upgrade;
+      const originalVerifyAttestation = OpenTimestamps.verifyAttestation;
+      let upgradeCalls = 0;
+      OpenTimestamps.upgrade = async () => {
+        upgradeCalls++;
+        return false;
+      };
+      OpenTimestamps.verifyAttestation = async () => ({
+        chain: "bitcoin",
+        height: 840000,
+        attestedTime: 1710000000,
       });
       try {
         const { value: result, exitCode } = await quietly(() =>
           runTimestamp("verify", filePath, { output: proofPath }),
         );
         assert.equal(result.status, "verified_blockchain_attestation");
+        assert.equal(result.bitcoin.timestamp, 1710000000);
+        assert.equal(result.bitcoin.attestedTime, 1710000000);
+        assert.equal(upgradeCalls, 0);
         assert.equal(exitCode, 0);
       } finally {
-        OpenTimestamps.verify = originalVerify;
+        OpenTimestamps.upgrade = originalUpgrade;
+        OpenTimestamps.verifyAttestation = originalVerifyAttestation;
       }
     }));
+
+  it(
+    "verifies a Bitcoin attestation when a Pending attestation shares its message",
+    async () =>
+      withTempDir(async (dir) => {
+        const filePath = path.join(dir, "co-located.bin");
+        const proofPath = path.join(dir, "co-located.bin.ots");
+        const bytes = Buffer.from("co-located CLI attestations");
+        fs.writeFileSync(filePath, bytes);
+        fs.writeFileSync(proofPath, makeProof(bytes, "both"));
+        const originalUpgrade = OpenTimestamps.upgrade;
+        const originalVerifyAttestation = OpenTimestamps.verifyAttestation;
+        let upgradeCalls = 0;
+        const verifiedEntries = [];
+        OpenTimestamps.upgrade = async () => {
+          upgradeCalls++;
+          return false;
+        };
+        OpenTimestamps.verifyAttestation = async (attestation, msg) => {
+          verifiedEntries.push({ attestation, msg });
+          return {
+            chain: "bitcoin",
+            height: 840000,
+            attestedTime: 1710000000,
+          };
+        };
+        try {
+          const { value: result } = await quietly(() =>
+            runTimestamp("verify", filePath, { output: proofPath }),
+          );
+          assert.equal(result.status, "verified_blockchain_attestation");
+          assert.equal(upgradeCalls, 0);
+          assert.equal(verifiedEntries.length, 1);
+          assert.ok(
+            verifiedEntries[0].attestation instanceof
+              OpenTimestamps.Notary.BitcoinBlockHeaderAttestation,
+          );
+          assert.equal(verifiedEntries[0].msg.length, 32);
+        } finally {
+          OpenTimestamps.upgrade = originalUpgrade;
+          OpenTimestamps.verifyAttestation = originalVerifyAttestation;
+        }
+      }),
+  );
 
   it("rejects a proof whose committed hash does not match the file", async () =>
     withTempDir(async (dir) => {
@@ -286,9 +344,9 @@ describe("OpenTimestamps CLI — verify", () => {
       const proofPath = path.join(dir, "changed.bin.ots");
       fs.writeFileSync(filePath, Buffer.from("current content"));
       fs.writeFileSync(proofPath, makeProof(Buffer.from("older content"), "pending"));
-      const originalVerify = OpenTimestamps.verify;
+      const originalVerifyAttestation = OpenTimestamps.verifyAttestation;
       let called = false;
-      OpenTimestamps.verify = async () => {
+      OpenTimestamps.verifyAttestation = async () => {
         called = true;
         return {};
       };
@@ -300,7 +358,7 @@ describe("OpenTimestamps CLI — verify", () => {
         assert.equal(exitCode, 1);
         assert.equal(called, false);
       } finally {
-        OpenTimestamps.verify = originalVerify;
+        OpenTimestamps.verifyAttestation = originalVerifyAttestation;
       }
     }));
 });

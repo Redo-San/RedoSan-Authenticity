@@ -29,6 +29,17 @@ const VERIFY_TIMEOUT_MS = 15_000;
 const MAX_OTS_RESPONSE_BYTES = 10_000;
 const MAX_EXPLORER_RESPONSE_BYTES = 32_768;
 
+/**
+ * Perform a bounded HTTPS request with same-origin-only redirect handling.
+ * @param {URL|string} url - Absolute request URL.
+ * @param {string} method - HTTP method.
+ * @param {Buffer|Uint8Array|null} body - Optional request body.
+ * @param {Record<string, string>} headers - Request headers.
+ * @param {number} timeout - Request timeout in milliseconds.
+ * @param {number} maxBytes - Maximum accepted response size.
+ * @param {number} [redirects=0] - Redirects already followed.
+ * @returns {Promise<Buffer>} Complete response body.
+ */
 function requestHttps(url, method, body, headers, timeout, maxBytes, redirects) {
   const target = url instanceof URL ? url : new URL(url);
   const redirectCount = redirects || 0;
@@ -230,6 +241,12 @@ if (
     VERIFY_TIMEOUT_MS;
 }
 
+/**
+ * Recursively collect attestation objects from every timestamp-tree node.
+ * @param {object} timestamp - Timestamp node to inspect.
+ * @param {Array<object>} attestations - Destination array.
+ * @returns {void}
+ */
 function collectAttestations(timestamp, attestations) {
   timestamp.attestations.forEach((attestation) => {
     attestations.push(attestation);
@@ -239,12 +256,107 @@ function collectAttestations(timestamp, attestations) {
   });
 }
 
+/**
+ * Return all attestation objects contained in a detached proof.
+ * @param {object} detached - Parsed detached timestamp file.
+ * @returns {Array<object>} Attestation objects.
+ */
 function getAttestations(detached) {
   const attestations = [];
   collectAttestations(detached.timestamp, attestations);
   return attestations;
 }
 
+/**
+ * Preserve the exact message associated with each attestation node.
+ * The bundled client's allAttestations() Map is lossy when multiple
+ * attestations share a message, so verification must use these pairs.
+ * @param {object} timestamp - Timestamp node to inspect.
+ * @param {Array<{attestation: object, msg: Array<number>}>} entries - Destination entries.
+ * @returns {void}
+ */
+function collectAttestationEntries(timestamp, entries) {
+  timestamp.attestations.forEach((attestation) => {
+    entries.push({ attestation, msg: timestamp.msg });
+  });
+  timestamp.ops.forEach((childTimestamp) => {
+    collectAttestationEntries(childTimestamp, entries);
+  });
+}
+
+/**
+ * Return each attestation together with the message committed by its node.
+ * @param {object} detached - Parsed detached timestamp file.
+ * @returns {Array<{attestation: object, msg: Array<number>}>} Attestation/message pairs.
+ */
+function getAttestationEntries(detached) {
+  const entries = [];
+  collectAttestationEntries(detached.timestamp, entries);
+  return entries;
+}
+
+/**
+ * Verify each Bitcoin block-header attestation against its own message.
+ * @param {object} detached - Parsed detached timestamp file.
+ * @param {object} options - Bounded Esplora verification options.
+ * @returns {Promise<{bitcoin?: {timestamp: number, attestedTime: number, height: number}}>}
+ */
+async function verifyTimestampEntries(detached, options) {
+  const notary = OpenTimestamps.Notary;
+  const entries = getAttestationEntries(detached).filter(
+    (entry) =>
+      entry.attestation instanceof notary.BitcoinBlockHeaderAttestation,
+  );
+  const outcomes = await Promise.all(
+    entries.map(async (entry) => {
+      try {
+        return {
+          result: await OpenTimestamps.verifyAttestation(
+            entry.attestation,
+            entry.msg,
+            options,
+          ),
+        };
+      } catch (error) {
+        return { error };
+      }
+    }),
+  );
+  const verified = outcomes
+    .filter((outcome) => {
+      const result = outcome.result;
+      return (
+        result &&
+        result.chain === "bitcoin" &&
+        Number.isSafeInteger(result.attestedTime) &&
+        result.attestedTime > 0 &&
+        Number.isSafeInteger(result.height) &&
+        result.height >= 0
+      );
+    })
+    .map((outcome) => outcome.result);
+  if (verified.length === 0) {
+    const failed = outcomes.find((outcome) => outcome.error);
+    if (failed) throw failed.error;
+    return {};
+  }
+  const best = verified.reduce((current, candidate) =>
+    candidate.attestedTime < current.attestedTime ? candidate : current,
+  );
+  return {
+    bitcoin: {
+      timestamp: best.attestedTime,
+      attestedTime: best.attestedTime,
+      height: best.height,
+    },
+  };
+}
+
+/**
+ * Classify a proof without treating hash equality as timestamp evidence.
+ * @param {Array<object>} attestations - Parsed OTS attestation objects.
+ * @returns {string} Machine-readable proof state.
+ */
 function getAttestationState(attestations) {
   const notary = OpenTimestamps.Notary;
   const hasBitcoin = attestations.some(
@@ -259,7 +371,7 @@ function getAttestationState(attestations) {
   const hasLitecoin = attestations.some(
     (item) => item instanceof notary.LitecoinBlockHeaderAttestation,
   );
-  if (hasUnknown || (hasLitecoin && !hasBitcoin)) {
+  if (hasUnknown || hasLitecoin) {
     return "unsupported_attestation";
   }
   if (hasBitcoin) return "bitcoin_block_header_attestation";
@@ -270,7 +382,8 @@ function getAttestationState(attestations) {
 /**
  * Deserialize a complete OpenTimestamps proof using the protocol client.
  * A header + hash prefix is not a valid proof and is rejected by the parser.
- * @param {Uint8Array|ArrayBuffer|Buffer|number[]} bytes
+ * @param {Uint8Array|ArrayBuffer|Buffer|number[]} bytes - Serialized OpenTimestamps proof.
+ * @returns {{hash: Uint8Array, tag: number, detached: object, attestations: Array<object>}}
  */
 function otsParse(bytes) {
   const data =
@@ -293,7 +406,8 @@ function otsParse(bytes) {
 /**
  * Upgrade an existing OTS proof through the calendar URI(s) embedded in it.
  * Returns the fully serialized proof, not a raw digest or calendar fragment.
- * @param {Uint8Array|ArrayBuffer|Buffer|number[]} bytes
+ * @param {Uint8Array|ArrayBuffer|Buffer|number[]} bytes - Existing serialized proof.
+ * @returns {Promise<{bytes: Uint8Array, changed: boolean, attestations: Array<object>, status: string}>}
  */
 async function upgradeOts(bytes) {
   const parsed = otsParse(bytes);
@@ -311,9 +425,10 @@ async function upgradeOts(bytes) {
 }
 
 /**
- * @param {string} action
- * @param {string} filePath
- * @param {object} opts
+ * @param {string} action - Supported command action: create or verify.
+ * @param {string} filePath - Original asset path.
+ * @param {object} opts - Command options, including output and force.
+ * @returns {Promise<object>} Command result with a machine-readable status.
  */
 async function runTimestamp(action, filePath, opts) {
   try {
@@ -328,8 +443,9 @@ async function runTimestamp(action, filePath, opts) {
 }
 
 /**
- * @param {string} filePath
- * @param {object} opts
+ * @param {string} filePath - Original asset path to timestamp.
+ * @param {object} opts - Output path and explicit overwrite policy.
+ * @returns {Promise<object>} Created proof result.
  */
 async function runCreate(filePath, opts) {
   const absPath = path.resolve(filePath);
@@ -396,8 +512,9 @@ async function runCreate(filePath, opts) {
 }
 
 /**
- * @param {string} filePath
- * @param {object} opts
+ * @param {string} filePath - Original asset path to verify.
+ * @param {object} opts - Optional proof path.
+ * @returns {Promise<object>} Verification result with an explicit proof state.
  */
 async function runVerify(filePath, opts) {
   const absPath = path.resolve(filePath);
@@ -405,7 +522,10 @@ async function runVerify(filePath, opts) {
   const info = getFileInfo(absPath);
   const otsPath = opts.output ? path.resolve(opts.output) : absPath + ".ots";
 
-  if (!fs.existsSync(otsPath)) {
+  try {
+    await fs.promises.access(otsPath);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
     throw new Error(
       "Proof file not found: " +
         otsPath +
@@ -448,20 +568,54 @@ async function runVerify(filePath, opts) {
     return { status: "hash_matches_only" };
   }
 
-  const original = OpenTimestamps.DetachedTimestampFile.fromBytes(
-    parsed.detached.fileHashOp,
-    data,
-  );
-  let verification;
+  let finalState = initialState;
   try {
-    verification = await OpenTimestamps.verify(
-      parsed.detached,
-      original,
-      { timeout: VERIFY_TIMEOUT_MS },
-    );
+    // A Bitcoin attestation already present in the tree is verified directly.
+    // Only Pending-only proofs need a calendar upgrade.
+    if (initialState === "pending_calendar_attestation") {
+      await OpenTimestamps.upgrade(parsed.detached, {
+        timeout: VERIFY_TIMEOUT_MS,
+      });
+    }
+    finalState = getAttestationState(getAttestations(parsed.detached));
   } catch (error) {
     console.error(
-      String.raw`\nNOT VERIFIED: the attestation could not be validated: ` +
+      String.raw`\nNOT VERIFIED: the proof could not be upgraded: ` +
+        error.message,
+    );
+    process.exitCode = 2;
+    return { status: "verification_unavailable", error: error.message };
+  }
+  if (finalState === "unsupported_attestation") {
+    console.log(
+      String.raw`\nNOT VERIFIED: the upgraded proof contains an unsupported attestation type.`,
+    );
+    process.exitCode = 2;
+    return { status: "unsupported_attestation" };
+  }
+  if (finalState === "pending_calendar_attestation") {
+    console.log(
+      String.raw`\nPENDING: file hash matches, but no Bitcoin block-header attestation has been verified.`,
+    );
+    process.exitCode = 2;
+    return { status: "pending_calendar_attestation" };
+  }
+  if (finalState !== "bitcoin_block_header_attestation") {
+    console.log(
+      String.raw`\nNOT VERIFIED: no supported Bitcoin block-header attestation was found.`,
+    );
+    process.exitCode = 2;
+    return { status: "attestation_not_verified" };
+  }
+
+  let verification;
+  try {
+    verification = await verifyTimestampEntries(parsed.detached, {
+      timeout: VERIFY_TIMEOUT_MS,
+    });
+  } catch (error) {
+    console.error(
+      String.raw`\nNOT VERIFIED: the block-header attestation could not be validated: ` +
         error.message,
     );
     console.error(
@@ -470,38 +624,28 @@ async function runVerify(filePath, opts) {
     process.exitCode = 2;
     return { status: "verification_unavailable", error: error.message };
   }
-
-  const finalState = getAttestationState(getAttestations(parsed.detached));
-  if (finalState === "unsupported_attestation") {
-    console.log(
-      String.raw`\nNOT VERIFIED: the upgraded proof contains an unsupported attestation type.`,
-    );
+  if (!verification || !verification.bitcoin) {
     process.exitCode = 2;
-    return { status: "unsupported_attestation" };
-  }
-  if (
-    finalState !== "bitcoin_block_header_attestation" ||
-    !verification ||
-    !verification.bitcoin
-  ) {
-    const status =
-      finalState === "pending_calendar_attestation"
-        ? "pending_calendar_attestation"
-        : "attestation_not_verified";
-    console.log(
-      status === "pending_calendar_attestation"
-        ? String.raw`\nPENDING: file hash matches, but no Bitcoin block-header attestation has been verified.`
-        : String.raw`\nNOT VERIFIED: no Bitcoin block-header attestation was successfully validated.`,
-    );
-    process.exitCode = 2;
-    return { status };
+    return { status: "attestation_not_verified" };
   }
 
   const block = verification.bitcoin;
+  const attestedTime = Number.isSafeInteger(block.timestamp)
+    ? block.timestamp
+    : block.attestedTime;
+  if (
+    !Number.isSafeInteger(attestedTime) ||
+    attestedTime <= 0 ||
+    !Number.isSafeInteger(block.height) ||
+    block.height < 0
+  ) {
+    process.exitCode = 2;
+    return { status: "attestation_not_verified" };
+  }
   console.log(String.raw`\n✓ Bitcoin block-header attestation verified`);
   console.log("Block height: " + block.height);
   console.log(
-    "Attested time: " + new Date(block.attestedTime * 1000).toISOString(),
+    "Attested time: " + new Date(attestedTime * 1000).toISOString(),
   );
   console.log(
     "Verification backend: Blockstream Esplora light-client block-header lookup.",
@@ -510,7 +654,20 @@ async function runVerify(filePath, opts) {
     "A remote explorer supplies the block header; this is not an independent full-node consensus check.",
   );
   process.exitCode = 0;
-  return { status: "verified_blockchain_attestation", bitcoin: block };
+  return {
+    status: "verified_blockchain_attestation",
+    bitcoin: Object.assign({}, block, {
+      timestamp: attestedTime,
+      attestedTime,
+    }),
+  };
 }
 
-module.exports = { runTimestamp, upgradeOts, otsParse, runCreate, runVerify, getAttestationState };
+module.exports = {
+  runTimestamp,
+  upgradeOts,
+  otsParse,
+  runCreate,
+  runVerify,
+  getAttestationState,
+};

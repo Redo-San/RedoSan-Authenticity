@@ -27,6 +27,37 @@ describe("cli/utils — fmtSize", () => {
   });
 });
 
+// ── resolveOutputPath ──
+describe("cli/utils — resolveOutputPath", () => {
+  let tempDir;
+
+  before(() => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "redosan-output-path-"));
+  });
+
+  after(() => {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it("places the default filename inside an existing directory", async () => {
+    assert.equal(
+      await utils.resolveOutputPath(tempDir, "extracted.txt"),
+      path.join(tempDir, "extracted.txt"),
+    );
+  });
+
+  it("preserves an explicit file path that does not exist yet", async () => {
+    const outputPath = path.join(tempDir, "new-output.txt");
+    assert.equal(await utils.resolveOutputPath(outputPath, "ignored.txt"), outputPath);
+  });
+
+  it("preserves an existing file path instead of treating it as a directory", async () => {
+    const outputPath = path.join(tempDir, "existing.txt");
+    fs.writeFileSync(outputPath, "existing");
+    assert.equal(await utils.resolveOutputPath(outputPath, "ignored.txt"), outputPath);
+  });
+});
+
 // ── isDangerousExt ──
 describe("cli/utils — isDangerousExt", () => {
   it("returns true for blocked extensions", () => {

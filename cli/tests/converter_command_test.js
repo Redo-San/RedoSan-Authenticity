@@ -16,6 +16,15 @@ function loadCmd(mocks) {
   const commitCalls = [];
   const mockFS = {
     existsSync: mocks.existsSync || (() => true),
+    promises: {
+      access: async (candidate) => {
+        if (!(mocks.existsSync || (() => true))(candidate)) {
+          const error = new Error("ENOENT");
+          error.code = "ENOENT";
+          throw error;
+        }
+      },
+    },
     mkdtempSync: () => "/tmp/redosan-converter-stage",
     rmSync: (...args) => {
       if (mocks.rmSync) mocks.rmSync(...args);

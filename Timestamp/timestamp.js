@@ -17,9 +17,14 @@
 
 // The timestamp section loads the bundled OpenTimestamps client before this
 // module. Never treat a matching file hash as proof of a timestamp.
+/**
+ * Return the bundled OpenTimestamps client after enforcing secure randomness.
+ * @returns {object} Configured protocol client.
+ * @throws {Error} If the client or Web Crypto secure-random API is unavailable.
+ */
 function getOtsClient() {
   var client =
-    typeof OpenTimestamps === "undefined" ? null : OpenTimestamps;
+    typeof OpenTimestamps !== "undefined" ? OpenTimestamps : null;
   if (
     client &&
     client.DetachedTimestampFile &&
@@ -59,6 +64,12 @@ function getOtsClient() {
   throw new Error("OpenTimestamps protocol client is not loaded");
 }
 
+/**
+ * Recursively collect attestation objects from every timestamp-tree node.
+ * @param {object} timestamp - Timestamp node to inspect.
+ * @param {Array<object>} attestations - Destination array for attestation objects.
+ * @returns {void}
+ */
 function collectOtsAttestations(timestamp, attestations) {
   timestamp.attestations.forEach(function (attestation) {
     attestations.push(attestation);
@@ -68,12 +79,23 @@ function collectOtsAttestations(timestamp, attestations) {
   });
 }
 
+/**
+ * Return every attestation attached to the detached timestamp tree.
+ * @param {object} detached - Parsed detached timestamp file.
+ * @returns {Array<object>} All serialized attestations.
+ */
 function otsAttestations(detached) {
   var attestations = [];
   collectOtsAttestations(detached.timestamp, attestations);
   return attestations;
 }
 
+/**
+ * Classify proof state without treating hash equality as timestamp evidence.
+ * @param {Array<object>} attestations - Attestations from the complete tree.
+ * @param {object} client - Bundled OpenTimestamps client.
+ * @returns {string} Machine-readable attestation state.
+ */
 function otsAttestationState(attestations, client) {
   var notary = client.Notary;
   var hasBitcoin = attestations.some(function (item) {
@@ -88,7 +110,7 @@ function otsAttestationState(attestations, client) {
   var hasLitecoin = attestations.some(function (item) {
     return item instanceof notary.LitecoinBlockHeaderAttestation;
   });
-  if (hasUnknown || (hasLitecoin && !hasBitcoin)) {
+  if (hasUnknown || hasLitecoin) {
     return "unsupported_attestation";
   }
   if (hasBitcoin) return "bitcoin_block_header_attestation";
@@ -98,7 +120,8 @@ function otsAttestationState(attestations, client) {
 
 /**
  * Deserialize and validate the complete OTS serialization.
- * @param {Uint8Array|ArrayBuffer|number[]} bytes
+ * @param {Uint8Array|ArrayBuffer|number[]} bytes - Serialized OpenTimestamps proof.
+ * @returns {{hash: Uint8Array, tag: number, detached: object, attestations: Array<object>}}
  */
 function otsParse(bytes) {
   var client = getOtsClient();
@@ -117,7 +140,8 @@ function otsParse(bytes) {
 
 /**
  * Upgrade a proof through the calendar URI(s) embedded in its attestations.
- * @param {Uint8Array|ArrayBuffer|number[]} bytes
+ * @param {Uint8Array|ArrayBuffer|number[]} bytes - Existing serialized proof.
+ * @returns {Promise<{otsBytes: Uint8Array, changed: boolean, attestations: Array<object>, status: string}>}
  */
 async function upgradeOts(bytes) {
   var client = getOtsClient();
@@ -134,11 +158,100 @@ async function upgradeOts(bytes) {
 }
 
 /**
+ * Preserve the message associated with each attestation. The upstream
+ * allAttestations() Map is keyed by message and can overwrite co-located
+ * Pending and Bitcoin attestations.
+ * @param {object} timestamp - Timestamp node to inspect.
+ * @param {Array<{attestation: object, msg: Array<number>}>} entries - Destination entries.
+ * @returns {void}
+ */
+function collectOtsAttestationEntries(timestamp, entries) {
+  timestamp.attestations.forEach(function (attestation) {
+    entries.push({ attestation: attestation, msg: timestamp.msg });
+  });
+  timestamp.ops.forEach(function (childTimestamp) {
+    collectOtsAttestationEntries(childTimestamp, entries);
+  });
+}
+
+/**
+ * Return every attestation paired with the exact message committed by its node.
+ * @param {object} detached - Parsed detached timestamp file.
+ * @returns {Array<{attestation: object, msg: Array<number>}>} Attestation/message pairs.
+ */
+function otsAttestationEntries(detached) {
+  var entries = [];
+  collectOtsAttestationEntries(detached.timestamp, entries);
+  return entries;
+}
+
+/**
+ * Verify each Bitcoin attestation against its own timestamp-tree message.
+ * @param {object} detached - Parsed detached timestamp file.
+ * @param {object} client - Bundled OpenTimestamps client.
+ * @returns {Promise<{bitcoin?: {timestamp: number, attestedTime: number, height: number}}>}
+ */
+async function verifyOtsAttestationEntries(detached, client) {
+  var notary = client.Notary;
+  var entries = otsAttestationEntries(detached).filter(function (entry) {
+    return entry.attestation instanceof notary.BitcoinBlockHeaderAttestation;
+  });
+  var outcomes = await Promise.all(
+    entries.map(async function (entry) {
+      try {
+        return {
+          result: await client.verifyAttestation(entry.attestation, entry.msg, {
+            ignoreBitcoinNode: true,
+            url: "https://blockstream.info/api",
+            timeout: 15_000,
+          }),
+        };
+      } catch (error) {
+        return { error: error };
+      }
+    }),
+  );
+  var verified = outcomes
+    .filter(function (outcome) {
+      var result = outcome.result;
+      return (
+        result &&
+        result.chain === "bitcoin" &&
+        Number.isSafeInteger(result.attestedTime) &&
+        result.attestedTime > 0 &&
+        Number.isSafeInteger(result.height) &&
+        result.height >= 0
+      );
+    })
+    .map(function (outcome) {
+      return outcome.result;
+    });
+  if (verified.length === 0) {
+    var failed = outcomes.find(function (outcome) {
+      return outcome.error;
+    });
+    if (failed) throw failed.error;
+    return {};
+  }
+  var best = verified.reduce(function (current, candidate) {
+    return candidate.attestedTime < current.attestedTime ? candidate : current;
+  });
+  return {
+    bitcoin: {
+      timestamp: best.attestedTime,
+      attestedTime: best.attestedTime,
+      height: best.height,
+    },
+  };
+}
+
+/**
  * Verify both the file commitment and the OpenTimestamps attestations.
  * A hash match without a verified Bitcoin block-header attestation is not a
  * successful timestamp verification.
- * @param {ArrayBuffer|Uint8Array} fileBytes
- * @param {Uint8Array|ArrayBuffer} otsBytes
+ * @param {ArrayBuffer|Uint8Array} fileBytes - Exact bytes of the original asset.
+ * @param {Uint8Array|ArrayBuffer} otsBytes - Serialized detached timestamp proof.
+ * @returns {Promise<object>} Explicit hash/proof/attestation verification state.
  */
 async function otsVerifyForFile(fileBytes, otsBytes) {
   var client = getOtsClient();
@@ -163,10 +276,8 @@ async function otsVerifyForFile(fileBytes, otsBytes) {
       return b.toString(16).padStart(2, "0");
     })
     .join("");
-  var matches = fileHash.length === parsed.hash.length;
-  for (var i = 0; matches && i < fileHash.length; i++) {
-    if (fileHash[i] !== parsed.hash[i]) matches = false;
-  }
+  // Compare canonical digest encodings; avoid dynamic property access on typed arrays.
+  var matches = fileHex === proofHex;
   if (!matches) {
     return {
       status: "hash_mismatch",
@@ -191,15 +302,20 @@ async function otsVerifyForFile(fileBytes, otsBytes) {
     };
   }
 
-  var original = client.DetachedTimestampFile.fromBytes(
-    parsed.detached.fileHashOp,
-    fileData,
-  );
-  var verification;
+  var finalState = initialState;
+  var verification = {};
   try {
-    verification = await client.verify(parsed.detached, original, {
-      timeout: 15_000,
-    });
+    // Upgrade only Pending-only proofs. A Bitcoin attestation already present
+    // in the tree is checked directly and must not be hidden by a Map keyed
+    // only by message bytes in the legacy upstream verifier.
+    if (initialState === "pending_calendar_attestation") {
+      var upgraded = await upgradeOts(otsBytes);
+      parsed = otsParse(upgraded.otsBytes);
+      finalState = otsAttestationState(parsed.attestations, client);
+    }
+    if (finalState === "bitcoin_block_header_attestation") {
+      verification = await verifyOtsAttestationEntries(parsed.detached, client);
+    }
   } catch (error) {
     return {
       status: "verification_unavailable",
@@ -208,11 +324,6 @@ async function otsVerifyForFile(fileBytes, otsBytes) {
       error: error.message,
     };
   }
-
-  var finalState = otsAttestationState(
-    otsAttestations(parsed.detached),
-    client,
-  );
   if (finalState === "unsupported_attestation") {
     return {
       status: "unsupported_attestation",
@@ -250,7 +361,8 @@ async function otsVerifyForFile(fileBytes, otsBytes) {
 }
 
 /**
- * @param fileName
+ * @param {string} fileName - Original asset filename used to name the .ots file.
+ * @returns {string} Safe manual upgrade instructions using the official website and CLI.
  */
 function getOtsUpgradeCommand(fileName) {
   var safeName = String(fileName).replaceAll('"', '`"');
@@ -275,7 +387,8 @@ function getOtsUpgradeCommand(fileName) {
 
 /**
  * Creates a standard OpenTimestamps proof using the bundled protocol client.
- * @param {File} file
+ * @param {{arrayBuffer: function(): Promise<ArrayBuffer>, name?: string}} file - Browser file-like input.
+ * @returns {Promise<{otsBytes: Uint8Array, hex: string, hasBitcoinAttestation: boolean, pending: boolean, status: string}>}
  */
 async function otsCreateForFile(file) {
   var client = getOtsClient();
@@ -315,14 +428,19 @@ async function otsCreateForFile(file) {
   return {
     otsBytes: otsBytes,
     hex: hex,
-    complete: status === "bitcoin_block_header_attestation",
+    hasBitcoinAttestation: status === "bitcoin_block_header_attestation",
     pending: status === "pending_calendar_attestation",
+    status:
+      status === "bitcoin_block_header_attestation"
+        ? "proof_created_with_block_attestation"
+        : "pending_calendar_attestation",
   };
 }
 
 /* c8 ignore start */
 /**
- *
+ * Handle browser proof creation and present Pending versus Bitcoin-attested status.
+ * @returns {Promise<void>}
  */
 async function handleOtsCreate() {
   var btn = document.querySelector("#ts-create-btn");
@@ -363,12 +481,12 @@ async function handleOtsCreate() {
     var created = await otsCreateForFile(file);
     var otsBytes = created.otsBytes;
     var hex = created.hex;
-    var complete = created.complete;
+    var hasBitcoinAttestation = created.hasBitcoinAttestation;
 
     var blob = new Blob([otsBytes], { type: "application/octet-stream" });
     downloadBlob(blob, file.name + ".ots", "ts-download");
 
-    if (complete) {
+    if (hasBitcoinAttestation) {
       setText(
         "ts-output",
         "✓ OpenTimestamps proof created with a Bitcoin block-header attestation.\n\nSHA-256: " +
@@ -404,6 +522,10 @@ async function handleOtsCreate() {
 /* c8 ignore start */
 /**
  *
+ */
+/**
+ * Handle browser proof verification and display the exact verification state.
+ * @returns {Promise<void>}
  */
 async function handleOtsVerify() {
   var btn = document.querySelector("#ts-verify-btn");

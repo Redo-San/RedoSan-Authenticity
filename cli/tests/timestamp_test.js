@@ -31,13 +31,14 @@ function makeProof(fileBytes, kind) {
     new client.Ops.OpSHA256(),
     hash,
   );
-  if (kind === "pending") {
+  if (kind === "pending" || kind === "both") {
     detached.timestamp.attestations.push(
       new client.Notary.PendingAttestation(
         "https://a.pool.opentimestamps.org",
       ),
     );
-  } else if (kind === "bitcoin") {
+  }
+  if (kind === "bitcoin" || kind === "both") {
     detached.timestamp.attestations.push(
       new client.Notary.BitcoinBlockHeaderAttestation(840000),
     );
@@ -114,7 +115,7 @@ describe("Timestamp — proof creation and upgrade", () => {
       const bytes = new TextEncoder().encode("timestamp fixture");
       const file = { arrayBuffer: async () => bytes.buffer };
       const created = await otsCreateForFile(file);
-      assert.equal(created.complete, false);
+      assert.equal(created.hasBitcoinAttestation, false);
       assert.equal(created.pending, true);
       assert.ok(otsParse(created.otsBytes).attestations.length > 0);
     } finally {
@@ -141,7 +142,9 @@ describe("Timestamp — proof creation and upgrade", () => {
   it("upgrades an embedded pending attestation using the protocol client", async () => {
     const client = globalThis.OpenTimestamps;
     const originalUpgrade = client.upgrade;
+    let upgradeCalls = 0;
     client.upgrade = async (detached) => {
+      upgradeCalls++;
       detached.timestamp.attestations.push(
         new client.Notary.BitcoinBlockHeaderAttestation(840001),
       );
@@ -150,6 +153,7 @@ describe("Timestamp — proof creation and upgrade", () => {
     try {
       const bytes = new TextEncoder().encode("upgrade fixture");
       const result = await upgradeOts(makeProof(bytes, "pending"));
+      assert.equal(upgradeCalls, 1);
       assert.equal(result.changed, true);
       assert.ok(
         result.attestations.some(
@@ -165,47 +169,125 @@ describe("Timestamp — proof creation and upgrade", () => {
 
   it("provides supported upgrade instructions without raw-hash posting", () => {
     const instructions = getOtsUpgradeCommand("song.mp3");
-    assert.ok(instructions.includes("opentimestamps.org"));
+    const websiteLine = instructions
+      .split("\n")
+      .find((line) => line.includes("Go to "));
+    const websiteMatch = websiteLine && websiteLine.match(/https:\/\/[^\s]+/);
+    assert.ok(websiteMatch, "instructions must include a website URL");
+    const websiteUrl = new URL(websiteMatch[0]);
+    assert.equal(websiteUrl.protocol, "https:");
+    assert.equal(websiteUrl.hostname, "opentimestamps.org");
+    assert.equal(websiteUrl.username, "");
+    assert.equal(websiteUrl.password, "");
+    assert.equal(websiteUrl.port, "");
     assert.ok(instructions.includes('ots upgrade "song.mp3.ots"'));
     assert.ok(!instructions.includes("Invoke-WebRequest"));
+    for (const hostileUrl of [
+      "https://opentimestamps.org.attacker.example/",
+      "https://attacker.example/opentimestamps.org",
+      "https://evil-opentimestamps.org/",
+    ]) {
+      assert.notEqual(new URL(hostileUrl).hostname, "opentimestamps.org");
+    }
   });
 });
 
 describe("Timestamp — attestation verification", () => {
   it("returns pending, not verified, for a matching pending proof", async () => {
     const client = globalThis.OpenTimestamps;
-    const originalVerify = client.verify;
-    client.verify = async () => ({});
+    const originalUpgrade = client.upgrade;
+    let upgradeCalls = 0;
+    client.upgrade = async () => {
+      upgradeCalls++;
+      return false;
+    };
     try {
       const bytes = new TextEncoder().encode("pending verify fixture");
       const result = await otsVerifyForFile(bytes, makeProof(bytes, "pending"));
       assert.equal(result.status, "pending_calendar_attestation");
+      assert.equal(upgradeCalls, 1);
     } finally {
-      client.verify = originalVerify;
+      client.upgrade = originalUpgrade;
     }
   });
 
   it("returns verified only when the client validates a Bitcoin attestation", async () => {
     const client = globalThis.OpenTimestamps;
-    const originalVerify = client.verify;
-    client.verify = async () => ({
-      bitcoin: { height: 840000, attestedTime: 1710000000 },
-    });
+    const originalUpgrade = client.upgrade;
+    const originalVerifyAttestation = client.verifyAttestation;
+    let upgradeCalls = 0;
+    client.upgrade = async () => {
+      upgradeCalls++;
+      return false;
+    };
+    client.verifyAttestation = async (attestation, msg, options) => {
+      assert.equal(options.ignoreBitcoinNode, true);
+      assert.equal(options.url, "https://blockstream.info/api");
+      assert.equal(options.timeout, 15000);
+      return {
+        chain: "bitcoin",
+        height: 840000,
+        attestedTime: 1710000000,
+      };
+    };
     try {
       const bytes = new TextEncoder().encode("bitcoin verify fixture");
       const result = await otsVerifyForFile(bytes, makeProof(bytes, "bitcoin"));
       assert.equal(result.status, "verified_blockchain_attestation");
       assert.equal(result.bitcoin.height, 840000);
+      assert.equal(result.bitcoin.timestamp, 1710000000);
+      assert.equal(upgradeCalls, 0);
     } finally {
-      client.verify = originalVerify;
+      client.upgrade = originalUpgrade;
+      client.verifyAttestation = originalVerifyAttestation;
     }
   });
 
+  it(
+    "verifies a Bitcoin attestation when a Pending attestation shares its message",
+    async () => {
+      const client = globalThis.OpenTimestamps;
+      const originalUpgrade = client.upgrade;
+      const originalVerifyAttestation = client.verifyAttestation;
+      let upgradeCalls = 0;
+      const verifiedMessages = [];
+      client.upgrade = async () => {
+        upgradeCalls++;
+        return false;
+      };
+      client.verifyAttestation = async (attestation, msg, options) => {
+        assert.equal(options.ignoreBitcoinNode, true);
+        assert.equal(options.url, "https://blockstream.info/api");
+        verifiedMessages.push({ attestation: attestation, msg: msg });
+        return {
+          chain: "bitcoin",
+          height: 840000,
+          attestedTime: 1710000000,
+        };
+      };
+      try {
+        const bytes = new TextEncoder().encode("co-located browser attestations");
+        const result = await otsVerifyForFile(bytes, makeProof(bytes, "both"));
+        assert.equal(result.status, "verified_blockchain_attestation");
+        assert.equal(upgradeCalls, 0);
+        assert.equal(verifiedMessages.length, 1);
+        assert.ok(
+          verifiedMessages[0].attestation instanceof
+            client.Notary.BitcoinBlockHeaderAttestation,
+        );
+        assert.equal(verifiedMessages[0].msg.length, 32);
+      } finally {
+        client.upgrade = originalUpgrade;
+        client.verifyAttestation = originalVerifyAttestation;
+      }
+    },
+  );
+
   it("reports a hash mismatch without invoking attestation verification", async () => {
     const client = globalThis.OpenTimestamps;
-    const originalVerify = client.verify;
+    const originalVerifyAttestation = client.verifyAttestation;
     let called = false;
-    client.verify = async () => {
+    client.verifyAttestation = async () => {
       called = true;
       return {};
     };
@@ -216,7 +298,7 @@ describe("Timestamp — attestation verification", () => {
       assert.equal(result.status, "hash_mismatch");
       assert.equal(called, false);
     } finally {
-      client.verify = originalVerify;
+      client.verifyAttestation = originalVerifyAttestation;
     }
   });
 });

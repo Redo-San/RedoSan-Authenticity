@@ -111,9 +111,11 @@ async function runPixelInjection(mode, opts) {
   const algoName = (opts.algo || "dct").toLowerCase();
   const password = opts.password || "";
 
-  if (!core.algorithms[algoName]) {
+  const embedAlgorithms = new Map(Object.entries(core.algorithms || {}));
+  const embedAlgorithm = embedAlgorithms.get(algoName);
+  if (typeof embedAlgorithm !== "function") {
     console.error(`Unknown algorithm: ${algoName}`);
-    console.error("Available: " + Object.keys(core.algorithms).join(", "));
+    console.error("Available: " + [...embedAlgorithms.keys()].join(", "));
     process.exit(1);
   }
 
@@ -138,7 +140,7 @@ async function runPixelInjection(mode, opts) {
           readFileBytes(secretFile),
         )
       : "RedoSanPixelInjection";
-    const result = core.algorithms[algoName](imageData, message, password, {});
+    const result = embedAlgorithm(imageData, message, password, {});
     ctx.putImageData(result, 0, 0);
     writeFileAtomic(path.resolve(outputFile), canvas.toBuffer("image/png"), { force: opts.force === true });
     console.log(
@@ -147,30 +149,31 @@ async function runPixelInjection(mode, opts) {
     console.log(`Output: ${path.resolve(outputFile)}`);
   } else if (mode === "extract") {
     const outputFile = opts.output;
-    const extractMap = {
-      enhanced_lsb: "extractEnhancedLSB",
-      adaptive_lsb: "extractLSB",
-      multi_channel_lsb: "extractMultiChannelLSB",
-      random_lsb: "extractRandomLSB",
-      dct: "extractDCT",
-      dwt: "extractDWT",
-      dft: "extractDFT",
-      hybrid_dct_dwt: "extractDCT",
-      vine: "extractVINE",
-      pixel_seal: "extractPixelSeal",
-      nullguard: "extractNullGuard",
-      shallow_diffuse: "extractShallowDiffuse",
-      diffusion_based: "extractLSB",
-      imagewmark: "extractImageWMark",
-      meta_seal: "extractMetaSeal",
-      stardustmark: "extractLSB",
-      invisimark: "extractLSB",
-      elevenlikes: "extractLSB",
-    };
-    const method = extractMap[algoName] || "extractLSB";
+    const extractMap = new Map([
+      ["enhanced_lsb", "extractEnhancedLSB"],
+      ["adaptive_lsb", "extractLSB"],
+      ["multi_channel_lsb", "extractMultiChannelLSB"],
+      ["random_lsb", "extractRandomLSB"],
+      ["dct", "extractDCT"],
+      ["dwt", "extractDWT"],
+      ["dft", "extractDFT"],
+      ["hybrid_dct_dwt", "extractDCT"],
+      ["vine", "extractVINE"],
+      ["pixel_seal", "extractPixelSeal"],
+      ["nullguard", "extractNullGuard"],
+      ["shallow_diffuse", "extractShallowDiffuse"],
+      ["diffusion_based", "extractLSB"],
+      ["imagewmark", "extractImageWMark"],
+      ["meta_seal", "extractMetaSeal"],
+      ["stardustmark", "extractLSB"],
+      ["invisimark", "extractLSB"],
+      ["elevenlikes", "extractLSB"],
+    ]);
+    const method = extractMap.get(algoName) || "extractLSB";
+    const extractAlgorithm = new Map(Object.entries(core)).get(method);
     let result;
-    if (typeof core[method] === "function") {
-      result = core[method](imageData, password);
+    if (typeof extractAlgorithm === "function") {
+      result = extractAlgorithm(imageData, password);
     } else if (typeof core.detection?.blind_decoding === "function") {
       result = core.detection.blind_decoding(imageData, algoName, { password });
     } else {

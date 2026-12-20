@@ -1,5 +1,5 @@
 const path = require("node:path");
-const { writeFileAtomic } = require("../utils");
+const { writeFileAtomic, resolveOutputPath } = require("../utils");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
 
@@ -490,14 +490,12 @@ async function runAudioWatermark(action, filePath, opts) {
     const bits = bytesToBits(fullPayload);
 
     const outBuf = impl.embed(wav, bits);
-    let outPath = opts.output
-      ? path.resolve(opts.output)
+    const outPath = opts.output
+      ? await resolveOutputPath(
+          opts.output,
+          path.basename(filePath) + "-watermarked.wav",
+        )
       : path.resolve("output.wav");
-    if (fs.existsSync(outPath) && fs.statSync(outPath).isDirectory())
-      outPath = path.join(
-        outPath,
-        path.basename(filePath) + "-watermarked.wav",
-      );
     writeFileAtomic(outPath, outBuf, { force: opts.force === true });
     console.log(
       `Audio watermark embedded (algorithm: ${algo}, ${msgBuf.length} bytes)`,
@@ -524,9 +522,10 @@ async function runAudioWatermark(action, filePath, opts) {
             2,
           );
           if (opts.output) {
-            let outPath = path.resolve(opts.output);
-            if (fs.existsSync(outPath) && fs.statSync(outPath).isDirectory())
-              outPath = path.join(outPath, "extracted.json");
+            const outPath = await resolveOutputPath(
+              opts.output,
+              "extracted.json",
+            );
             writeFileAtomic(outPath, json, { force: opts.force === true });
             console.log(`Extracted message saved to: ${outPath}`);
           } else {
@@ -534,9 +533,10 @@ async function runAudioWatermark(action, filePath, opts) {
           }
         } else {
           if (opts.output) {
-            let outPath = path.resolve(opts.output);
-            if (fs.existsSync(outPath) && fs.statSync(outPath).isDirectory())
-              outPath = path.join(outPath, "extracted.txt");
+            const outPath = await resolveOutputPath(
+              opts.output,
+              "extracted.txt",
+            );
             writeFileAtomic(outPath, msg, { force: opts.force === true });
             console.log(`Extracted message saved to: ${outPath}`);
           } else {

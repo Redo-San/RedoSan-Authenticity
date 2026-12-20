@@ -4,7 +4,6 @@
 
 const { Command } = require("commander");
 const path = require("node:path");
-const fs = require("node:fs");
 const { writeFileAtomic } = require("./utils");
 
 // Single source of truth: package.json is always included in the published

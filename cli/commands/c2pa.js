@@ -7,7 +7,6 @@ const fs = require("node:fs");
 const {
   readFileBytes,
   getFileInfo,
-  fmtSize,
   validateFile,
   writeFileAtomic,
 } = require("../utils");
@@ -462,9 +461,6 @@ async function doRead(absPath, opts) {
   }
 
   if (opts.output) {
-    // The destination is the path the user passed to --output; treating it as
-    // untrusted would make the flag unusable in a CLI that writes what it reads.
-    // eslint-disable-next-line security/detect-non-literal-fs-filename
     writeFileAtomic(
       path.resolve(opts.output),
       JSON.stringify(

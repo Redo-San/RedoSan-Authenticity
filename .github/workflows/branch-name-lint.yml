@@ -2,7 +2,7 @@ name: Branch Name Lint
 
 on:
   pull_request:
-    types: [opened, reopened]
+    types: [opened, reopened, synchronize]
 
 permissions:
   pull-requests: write
@@ -18,7 +18,7 @@ jobs:
           script: |
             const branch = context.payload.pull_request.head.ref;
             const num = context.issue.number;
-            const PREFIXES = ['feat/', 'feature/', 'fix/', 'bugfix/', 'chore/', 'docs/', 'refactor/', 'test/', 'ci/', 'release/'];
+            const PREFIXES = ['feat/', 'feature/', 'fix/', 'bugfix/', 'chore/', 'docs/', 'refactor/', 'test/', 'ci/', 'release/', 'engineering/'];
 
             const allowed = PREFIXES.some(p => branch.startsWith(p));
             if (allowed) {
