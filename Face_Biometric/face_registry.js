@@ -59,6 +59,27 @@ function _idbTransaction(tx) {
   });
 }
 
+function _idbWrite(tx, request) {
+  return new Promise(function (resolve, reject) {
+    var result;
+    request.onsuccess = function () {
+      result = request.result;
+    };
+    request.onerror = function () {
+      reject(request.error || new Error("IndexedDB write request failed"));
+    };
+    tx.oncomplete = function () {
+      resolve(result);
+    };
+    tx.onerror = function () {
+      reject(tx.error || new Error("IndexedDB write transaction failed"));
+    };
+    tx.onabort = function () {
+      reject(tx.error || new Error("IndexedDB write transaction aborted"));
+    };
+  });
+}
+
 /**
  * @returns {Promise<void>}
  */
@@ -88,9 +109,8 @@ IDBStore.prototype.open = async function () {
  * @returns {Promise<number>}
  */
 IDBStore.prototype.add = async function (entry) {
-  var db = this._db;
-  var tx = db.transaction("faces", "readwrite");
-  return _idb(tx.objectStore("faces").add(entry));
+  var tx = this._db.transaction("faces", "readwrite");
+  return _idbWrite(tx, tx.objectStore("faces").add(entry));
 };
 
 /**
@@ -136,7 +156,7 @@ IDBStore.prototype.findByIndex = async function (indexName, value) {
  */
 IDBStore.prototype.put = async function (entry) {
   var tx = this._db.transaction("faces", "readwrite");
-  await _idb(tx.objectStore("faces").put(entry));
+  await _idbWrite(tx, tx.objectStore("faces").put(entry));
 };
 
 /**
@@ -145,7 +165,7 @@ IDBStore.prototype.put = async function (entry) {
  */
 IDBStore.prototype.remove = async function (id) {
   var tx = this._db.transaction("faces", "readwrite");
-  await _idb(tx.objectStore("faces").delete(id));
+  await _idbWrite(tx, tx.objectStore("faces").delete(id));
 };
 
 /**
@@ -215,7 +235,10 @@ IDBStore.prototype.clear = async function () {
  */
 IDBStore.prototype.putMeta = async function (key, value) {
   var tx = this._db.transaction("meta", "readwrite");
-  await _idb(tx.objectStore("meta").put({ key: key, value: value }));
+  await _idbWrite(
+    tx,
+    tx.objectStore("meta").put({ key: key, value: value }),
+  );
 };
 
 /**
@@ -228,13 +251,18 @@ IDBStore.prototype.getMeta = async function (key) {
   return row ? row.value : null;
 };
 
+IDBStore.prototype.getAllMeta = async function () {
+  var tx = this._db.transaction("meta", "readonly");
+  return _idb(tx.objectStore("meta").getAll());
+};
+
 /**
  * @param {string} key
  * @returns {Promise<void>}
  */
 IDBStore.prototype.removeMeta = async function (key) {
   var tx = this._db.transaction("meta", "readwrite");
-  await _idb(tx.objectStore("meta").delete(key));
+  await _idbWrite(tx, tx.objectStore("meta").delete(key));
 };
 
 // ─────────────────────────────────────
@@ -456,7 +484,11 @@ FaceRegistry.prototype.clear = async function () {
     if ((await this._store.count()) !== 0) {
       throw new Error("Face registry erase postcondition failed");
     }
-    if (await this._store.getMeta("passkey")) {
+    if (typeof this._store.getAllMeta === "function") {
+      if ((await this._store.getAllMeta()).length !== 0) {
+        throw new Error("Face registry metadata erase postcondition failed");
+      }
+    } else if (await this._store.getMeta("passkey")) {
       throw new Error("Face registry metadata erase postcondition failed");
     }
   } finally {

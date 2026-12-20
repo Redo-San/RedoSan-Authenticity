@@ -210,6 +210,12 @@ InMemoryStore.prototype.getMeta = async function (key) {
     : null;
 };
 
+InMemoryStore.prototype.getAllMeta = async function () {
+  return Object.keys(this._meta).map(function (key) {
+    return { key: key, value: this._meta[key] };
+  }, this);
+};
+
 InMemoryStore.prototype.removeMeta = async function (key) {
   delete this._meta[key];
 };

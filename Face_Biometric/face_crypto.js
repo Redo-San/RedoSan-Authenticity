@@ -241,13 +241,15 @@ FaceCrypto.decryptJSON = async function (passphrase, envelope) {
     throw new TypeError("Invalid encrypted record");
   }
   if (
-    !envelope.kdf ||
-    envelope.kdf.name !== "PBKDF2" ||
-    envelope.kdf.hash !== "SHA-256"
+    envelope.kdf &&
+    (envelope.kdf.name !== "PBKDF2" || envelope.kdf.hash !== "SHA-256")
   ) {
     throw new TypeError("Unsupported encrypted record KDF");
   }
-  iterations = envelope.kdf.iterations;
+  iterations =
+    envelope.kdf && envelope.kdf.iterations !== undefined
+      ? envelope.kdf.iterations
+      : FaceCrypto.KDF_ITERATIONS;
   salt = FaceCrypto.base64ToBytes(envelope.salt);
   iv = FaceCrypto.base64ToBytes(envelope.iv);
   cipher = FaceCrypto.base64ToBytes(envelope.cipher);

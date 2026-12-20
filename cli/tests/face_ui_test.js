@@ -4009,8 +4009,8 @@ describe("Face UI — handleFaceRestore", () => {
 
   it("rejects oversized backup files before reading them", async () => {
     const doc = restoreDoc({
-      size: 10 * 1024 * 1024 + 1,
       files: [{
+        size: 10 * 1024 * 1024 + 1,
         text: async function () {
           throw new Error("file.text must not be called for oversized input");
         },
@@ -5177,6 +5177,7 @@ describe("Face UI — handlePasskeyRegister internal arms", () => {
       activateVaultKey: async function (key, passkey) {
         assert.equal(key.__vaultKey, true);
         assert.equal(passkey.prf, true);
+        await this.setMeta("passkey", passkey);
         activated++;
       },
     });
