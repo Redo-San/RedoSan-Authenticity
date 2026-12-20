@@ -175,18 +175,15 @@ function assertStrictOtsTimestampTree(timestamp) {
   timestamp.ops.forEach(function (childTimestamp, operation) {
     var operationKey = operation.toString();
     if (seenOperations.has(operationKey)) {
-      throw new Error("Invalid OpenTimestamps proof: repeated operation in timestamp fork");
+      throw new Error(
+        "Invalid OpenTimestamps proof: repeated operation in timestamp fork",
+      );
     }
     seenOperations.add(operationKey);
     assertStrictOtsTimestampTree(childTimestamp);
   });
 }
 
-/**
- * Deserialize and validate the complete OTS serialization and timestamp tree.
- * @param {Uint8Array|ArrayBuffer|number[]} bytes - Serialized OpenTimestamps proof.
- * @returns {{hash: Uint8Array, tag: number, detached: object, attestations: Array<object>}} Parsed proof and commitment digest.
- */
 /**
  * Deserialize and validate the complete OTS serialization and timestamp tree.
  * @param {Uint8Array|ArrayBuffer|number[]} bytes - Serialized OpenTimestamps proof.

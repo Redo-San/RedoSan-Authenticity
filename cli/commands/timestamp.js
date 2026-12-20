@@ -476,11 +476,6 @@ function assertStrictOtsTimestampTree(timestamp) {
 }
 
 /**
- * Deserialize and validate the complete OTS serialization and timestamp tree.
- * @param {Uint8Array|ArrayBuffer|Buffer|number[]} bytes - Serialized proof.
- * @returns {{hash: Uint8Array, tag: number, detached: object, attestations: Array<object>}} Parsed proof and commitment digest.
- */
-/**
  * Deserialize a complete OpenTimestamps proof using the protocol client.
  * A header + hash prefix is not a valid proof and is rejected by the parser.
  * @param {Uint8Array|ArrayBuffer|Buffer|number[]} bytes - Serialized proof.
