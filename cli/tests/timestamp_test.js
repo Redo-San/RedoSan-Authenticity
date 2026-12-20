@@ -54,10 +54,16 @@ function makeDuplicateOperationProof(fileBytes) {
   );
   const firstOperation = new client.Ops.OpAppend([0x01]);
   const secondOperation = new client.Ops.OpAppend([0x01]);
-  const firstChild = new client.Timestamp(firstOperation.call(detached.timestamp.msg));
-  const secondChild = new client.Timestamp(secondOperation.call(detached.timestamp.msg));
+  const firstChild = new client.Timestamp(
+    firstOperation.call(detached.timestamp.msg),
+  );
+  const secondChild = new client.Timestamp(
+    secondOperation.call(detached.timestamp.msg),
+  );
   firstChild.attestations.push(
-    new client.Notary.PendingAttestation("https://a.pool.opentimestamps.org"),
+    new client.Notary.PendingAttestation(
+      "https://a.pool.opentimestamps.org",
+    ),
   );
   secondChild.attestations.push(
     new client.Notary.BitcoinBlockHeaderAttestation(840000),
@@ -81,7 +87,9 @@ function makeDeepProof(fileBytes, depth) {
     current = child;
   }
   current.attestations.push(
-    new client.Notary.PendingAttestation("https://a.pool.opentimestamps.org"),
+    new client.Notary.PendingAttestation(
+      "https://a.pool.opentimestamps.org",
+    ),
   );
   return new Uint8Array(detached.serializeToBytes());
 }
@@ -176,13 +184,19 @@ describe("Timestamp — OpenTimestamps protocol parsing", () => {
     );
     const malformed = new Uint8Array(proof.length + 8);
     malformed.set(proof.slice(0, 31), 0);
-    malformed.set([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80], 31);
+    malformed.set(
+      [0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80],
+      31,
+    );
     malformed.set(proof.slice(32), 40);
     assert.throws(() => otsParse(malformed));
 
     const unsafeInteger = new Uint8Array(proof.length + 7);
     unsafeInteger.set(proof.slice(0, 31), 0);
-    unsafeInteger.set([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x10], 31);
+    unsafeInteger.set(
+      [0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x10],
+      31,
+    );
     unsafeInteger.set(proof.slice(32), 39);
     assert.throws(() => otsParse(unsafeInteger), /safe integer range/);
   });
@@ -199,7 +213,11 @@ describe("Timestamp — OpenTimestamps protocol parsing", () => {
       0x100000000,
     );
     await assert.rejects(
-      () => verifyOtsBitcoinHeader({ attestation, msg: new Array(32).fill(0) }),
+      () =>
+        verifyOtsBitcoinHeader({
+          attestation,
+          msg: new Array(32).fill(0),
+        }),
       /invalid block height/,
     );
   });

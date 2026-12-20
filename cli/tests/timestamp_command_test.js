@@ -43,10 +43,16 @@ function makeDuplicateOperationProof(fileBytes) {
   );
   const firstOperation = new OpenTimestamps.Ops.OpAppend([0x01]);
   const secondOperation = new OpenTimestamps.Ops.OpAppend([0x01]);
-  const firstChild = new OpenTimestamps.Timestamp(firstOperation.call(detached.timestamp.msg));
-  const secondChild = new OpenTimestamps.Timestamp(secondOperation.call(detached.timestamp.msg));
+  const firstChild = new OpenTimestamps.Timestamp(
+    firstOperation.call(detached.timestamp.msg),
+  );
+  const secondChild = new OpenTimestamps.Timestamp(
+    secondOperation.call(detached.timestamp.msg),
+  );
   firstChild.attestations.push(
-    new OpenTimestamps.Notary.PendingAttestation("https://a.pool.opentimestamps.org"),
+    new OpenTimestamps.Notary.PendingAttestation(
+      "https://a.pool.opentimestamps.org",
+    ),
   );
   secondChild.attestations.push(
     new OpenTimestamps.Notary.BitcoinBlockHeaderAttestation(840000),
@@ -169,7 +175,9 @@ describe("OpenTimestamps CLI — protocol parser", () => {
   });
 
   it("rejects duplicate operations in a timestamp fork", () => {
-    const proof = makeDuplicateOperationProof(Buffer.from("duplicate fork fixture"));
+    const proof = makeDuplicateOperationProof(
+      Buffer.from("duplicate fork fixture"),
+    );
     assert.throws(() => otsParse(proof), /repeated operation/);
   });
 
@@ -177,13 +185,17 @@ describe("OpenTimestamps CLI — protocol parser", () => {
     const proof = makeProof(Buffer.from("overlong varuint fixture"), "pending");
     const malformed = Buffer.alloc(proof.length + 8);
     proof.copy(malformed, 0, 0, 31);
-    Buffer.from([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]).copy(malformed, 31);
+    Buffer.from([
+      0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80,
+    ]).copy(malformed, 31);
     proof.copy(malformed, 40, 32);
     assert.throws(() => otsParse(malformed));
 
     const unsafeInteger = Buffer.alloc(proof.length + 7);
     proof.copy(unsafeInteger, 0, 0, 31);
-    Buffer.from([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x10]).copy(
+    Buffer.from([
+      0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x10,
+    ]).copy(
       unsafeInteger,
       31,
     );
@@ -201,7 +213,11 @@ describe("OpenTimestamps CLI — protocol parser", () => {
       0x100000000,
     );
     await assert.rejects(
-      () => OpenTimestamps.verifyAttestation(attestation, new Array(32).fill(0)),
+      () =>
+        OpenTimestamps.verifyAttestation(
+          attestation,
+          new Array(32).fill(0),
+        ),
       /invalid block height/,
     );
   });

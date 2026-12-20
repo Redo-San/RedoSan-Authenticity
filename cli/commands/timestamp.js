@@ -225,7 +225,7 @@ OpenTimestamps.verifyAttestation = function (attestation, msg, options) {
   if (
     !Number.isSafeInteger(attestation.height) ||
     attestation.height < 0 ||
-    attestation.height > 0xffffffff
+    attestation.height > 0xff_ff_ff_ff
   ) {
     return Promise.reject(
       new Error("Bitcoin attestation has an invalid block height"),
@@ -457,10 +457,9 @@ function getAttestationState(attestations) {
 }
 
 /**
- * Deserialize a complete OpenTimestamps proof using the protocol client.
- * A header + hash prefix is not a valid proof and is rejected by the parser.
- * @param {Uint8Array|ArrayBuffer|Buffer|number[]} bytes - Serialized OpenTimestamps proof.
- * @returns {{hash: Uint8Array, tag: number, detached: object, attestations: Array<object>}} Parsed proof and its commitment digest.
+ * Reject semantically duplicate operations in each timestamp-tree fork.
+ * @param {object} timestamp - Timestamp node to inspect.
+ * @returns {void}
  */
 function assertStrictOtsTimestampTree(timestamp) {
   const seenOperations = new Set();
@@ -478,6 +477,12 @@ function assertStrictOtsTimestampTree(timestamp) {
 
 /**
  * Deserialize and validate the complete OTS serialization and timestamp tree.
+ * @param {Uint8Array|ArrayBuffer|Buffer|number[]} bytes - Serialized proof.
+ * @returns {{hash: Uint8Array, tag: number, detached: object, attestations: Array<object>}} Parsed proof and commitment digest.
+ */
+/**
+ * Deserialize a complete OpenTimestamps proof using the protocol client.
+ * A header + hash prefix is not a valid proof and is rejected by the parser.
  * @param {Uint8Array|ArrayBuffer|Buffer|number[]} bytes - Serialized proof.
  * @returns {{hash: Uint8Array, tag: number, detached: object, attestations: Array<object>}} Parsed proof and commitment digest.
  */

@@ -166,9 +166,9 @@ function otsAttestationState(attestations, client) {
 }
 
 /**
- * Deserialize and validate the complete OTS serialization.
- * @param {Uint8Array|ArrayBuffer|number[]} bytes - Serialized OpenTimestamps proof.
- * @returns {{hash: Uint8Array, tag: number, detached: object, attestations: Array<object>}} Parsed proof and commitment digest. Parsed proof and commitment digest.
+ * Reject semantically duplicate operations in each timestamp-tree fork.
+ * @param {object} timestamp - Timestamp node to inspect.
+ * @returns {void}
  */
 function assertStrictOtsTimestampTree(timestamp) {
   var seenOperations = new Set();
@@ -182,6 +182,11 @@ function assertStrictOtsTimestampTree(timestamp) {
   });
 }
 
+/**
+ * Deserialize and validate the complete OTS serialization and timestamp tree.
+ * @param {Uint8Array|ArrayBuffer|number[]} bytes - Serialized OpenTimestamps proof.
+ * @returns {{hash: Uint8Array, tag: number, detached: object, attestations: Array<object>}} Parsed proof and commitment digest.
+ */
 /**
  * Deserialize and validate the complete OTS serialization and timestamp tree.
  * @param {Uint8Array|ArrayBuffer|number[]} bytes - Serialized OpenTimestamps proof.
@@ -314,7 +319,7 @@ async function verifyOtsBitcoinHeader(entry) {
   if (
     !Number.isSafeInteger(entry.attestation.height) ||
     entry.attestation.height < 0 ||
-    entry.attestation.height > 0xffffffff
+    entry.attestation.height > 0xff_ff_ff_ff
   ) {
     throw new Error("Bitcoin attestation has an invalid block height");
   }
