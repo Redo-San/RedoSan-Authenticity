@@ -3937,9 +3937,20 @@ describe("Face UI — handleFaceBackup", () => {
       "face-status": { textContent: "" },
       "face-lock-pass": null,
     });
-    globalThis.faceRegistry = stubRegistry();
+    globalThis.confirm = function () { return true; };
+    let exportOptions = null;
+    globalThis.faceRegistry = stubRegistry({
+      exportBackup: async function (_pass, options) {
+        exportOptions = options;
+        return { type: "redoSan.faceRegistryBackup", version: 1, entries: [] };
+      },
+    });
     await globalThis.handleFaceBackup();
+    assert.deepEqual(exportOptions, { allowPlaintext: true });
     assert.equal(downloads.length, 1);
+    assert.ok(
+      globalThis.document.getElementById("face-status").textContent.includes("Unencrypted backup"),
+    );
   });
 
   it("surfaces backup errors", async () => {
@@ -3994,6 +4005,24 @@ describe("Face UI — handleFaceRestore", () => {
     const statusEl2 = globalThis.document.getElementById("face-status");
     await globalThis.handleFaceRestore();
     assert.ok(statusEl2.textContent.includes("Choose a backup file"));
+  });
+
+  it("rejects oversized backup files before reading them", async () => {
+    const doc = restoreDoc({
+      size: 10 * 1024 * 1024 + 1,
+      files: [{
+        text: async function () {
+          throw new Error("file.text must not be called for oversized input");
+        },
+      }],
+      value: "large",
+    });
+    globalThis.document = doc;
+    globalThis.faceRegistry = stubRegistry();
+    await globalThis.handleFaceRestore();
+    assert.ok(
+      doc.getElementById("face-status").textContent.includes("10 MB"),
+    );
   });
 
   it("rejects invalid JSON files", async () => {
@@ -5083,6 +5112,11 @@ describe("Face UI — handlePasskeyRegister internal arms", () => {
       removeMeta: async function (k) {
         delete store[k];
       },
+      activateVaultKey: async function (key, passkey) {
+        store.passkey = passkey;
+        store.vaultKey = key;
+        return 0;
+      },
       __store: store,
     };
     return stubRegistry(Object.assign(base, extra || {}));
@@ -5112,7 +5146,7 @@ describe("Face UI — handlePasskeyRegister internal arms", () => {
     assert.equal(pk.prf, false);
     assert.equal(pk.credentialId, "cred-1234567890abcdef");
     assert.ok(
-      doc.getElementById("face-status").textContent.includes("Passkey saved"),
+      doc.getElementById("face-status").textContent.includes("Do not treat this passkey as protecting stored templates"),
     );
   });
 
@@ -5130,40 +5164,45 @@ describe("Face UI — handlePasskeyRegister internal arms", () => {
     const pk = await globalThis.faceRegistry.getMeta("passkey");
     assert.equal(pk.prf, false);
     assert.equal(pk.rawId instanceof Uint8Array, true);
+    assert.ok(
+      doc.getElementById("face-status").textContent.includes("Do not treat this passkey as protecting stored templates"),
+    );
   });
 
   it("seals the registry automatically when PRF succeeds", async () => {
     const doc = passkeyDoc();
     globalThis.document = doc;
-    let sealed = 0;
+    let activated = 0;
     globalThis.faceRegistry = storeRegistry({
-      setVaultKey: function (k) {
-        sealed = k && k.__vaultKey ? 1 : 0;
-      },
-      sealAllPlaintext: async function () {
-        if (sealed !== 1) throw new Error("no key set");
-        sealed++;
+      activateVaultKey: async function (key, passkey) {
+        assert.equal(key.__vaultKey, true);
+        assert.equal(passkey.prf, true);
+        activated++;
       },
     });
     globalThis.FaceWebauthn = waStub();
     await globalThis.handlePasskeyRegister();
     const pk = await globalThis.faceRegistry.getMeta("passkey");
     assert.equal(pk.prf, true, "PRF flag stored");
-    assert.equal(sealed, 2, "setVaultKey + sealAllPlaintext executed");
+    assert.equal(activated, 1, "atomic registry activation executed");
+    assert.ok(
+      doc.getElementById("face-status").textContent.includes("all registry records are encrypted"),
+    );
   });
 
-  it("warn-and-continue when automatic sealing throws", async () => {
+  it("does not save a passkey when atomic template protection fails", async () => {
     const doc = passkeyDoc();
     globalThis.document = doc;
     globalThis.faceRegistry = storeRegistry({
-      setVaultKey: function () {
+      activateVaultKey: async function () {
         throw new Error("seal boom");
       },
     });
     globalThis.FaceWebauthn = waStub();
     await globalThis.handlePasskeyRegister();
     const pk = await globalThis.faceRegistry.getMeta("passkey");
-    assert.equal(pk.prf, true, "registration still succeeds");
+    assert.equal(pk, null);
+    assert.ok(doc.getElementById("face-status").textContent.includes("seal boom"));
   });
 
   it("handlePasskeyRemove clears the reference and tolerates absence", async () => {
@@ -5722,9 +5761,9 @@ describe("Face UI — consent storage edge arms", () => {
     assert.equal(scrolled, 0, "highlight=false skips the scroll");
   });
 
-  it("withdraw clears the registry even when the store fails", async () => {
+  it("reports incomplete erasure when the registry clear fails", async () => {
     let cleared = 0;
-    globalThis.document = makeDoc({
+    const doc = makeDoc({
       "face-status": { textContent: "" },
       "face-consent-panel": { style: {} },
       "face-consent-status": { style: {} },
@@ -5732,6 +5771,7 @@ describe("Face UI — consent storage edge arms", () => {
       "face-cam-start": { disabled: false },
       "face-consent-check": null,
     });
+    globalThis.document = doc;
     globalThis.faceRegistry = stubRegistry({
       clear: async function () {
         cleared++;
@@ -5740,10 +5780,9 @@ describe("Face UI — consent storage edge arms", () => {
     });
     await globalThis.handleFaceConsentWithdraw();
     assert.equal(cleared, 1, "clear attempted");
-    assert.equal(
-      globalThis.document.getElementById("face-image").disabled,
-      true,
-      "input re-disabled after withdrawal",
+    assert.equal(doc.getElementById("face-image").disabled, true);
+    assert.ok(
+      doc.getElementById("face-status").textContent.includes("deletion could not be confirmed"),
     );
   });
 
