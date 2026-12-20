@@ -112,7 +112,7 @@ describe("c2pa CLI — PNG container", () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "redosan-c2pa-"));
     signed = path.join(dir, "signed.png");
     fs.copyFileSync(FIXTURE, signed);
-    runCli(["c2pa", "sign", signed, "--claim", "regression test"]);
+    runCli(["c2pa", "sign", signed, "--claim", "regression test", "--force"]);
   });
 
   after(() => {

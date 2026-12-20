@@ -1,27 +1,6 @@
 const path = require("node:path");
 const fs = require("node:fs");
-const { execFileSync } = require("node:child_process");
-const crypto = require("node:crypto");
-const { writeFileAtomic } = require("../utils");
-
-/**
- *
- * @param filePath
- * @param opts
- */
-function makeTempOutputPath(outPath) {
-  const ext = path.extname(outPath);
-  const name = path.basename(outPath, ext);
-  return path.join(
-    path.dirname(outPath),
-    "." + name + "." + crypto.randomBytes(8).toString("hex") + ".tmp" + ext,
-  );
-}
-
-function commitTempOutput(tempPath, outPath, opts) {
-  const output = fs.readFileSync(tempPath);
-  return writeFileAtomic(outPath, output, { force: opts.force === true });
-}
+const { execSync } = require("node:child_process");
 
 /**
  *
@@ -57,7 +36,7 @@ async function runConverter(filePath, opts) {
     "tiff",
     "avif",
   ]);
-  const tempPath = makeTempOutputPath(outPath);
+
   try {
     if (imageFormats.has(ext.replace(".", "")) || imageFormats.has(format)) {
       const sharpPath = path.join(
@@ -68,39 +47,29 @@ async function runConverter(filePath, opts) {
         ".bin",
         "sharp",
       );
-      let converted = false;
+      let cmd;
       if (fs.existsSync(sharpPath)) {
-        try {
-          execFileSync(sharpPath, ["-i", absPath, "-o", tempPath], {
-            stdio: "ignore",
-          });
-          converted = true;
-        } catch (_sharpCliError) {
-          if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
-        }
-      }
-      if (!converted) {
+        cmd = `"${sharpPath}" -i "${absPath}" -o "${outPath}"`;
+      } else {
         try {
           const sharp = require("sharp");
-          await sharp(absPath).toFile(tempPath);
-          converted = true;
-        } catch (_sharpJsError) {
-          if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+          await sharp(absPath).toFile(outPath);
+          console.log(`Converted: ${outPath}`);
+          return;
+        } catch {
           try {
-            execFileSync("magick", [absPath, tempPath], { stdio: "ignore" });
-            converted = true;
-          } catch (_magickError) {
-            if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
-            fs.copyFileSync(absPath, tempPath);
+            execSync(`magick "${absPath}" "${outPath}"`, { stdio: "ignore" });
+          } catch {
+            fs.copyFileSync(absPath, outPath);
+            console.log(`Copied (no conversion library available): ${outPath}`);
+            return;
           }
         }
       }
-      commitTempOutput(tempPath, outPath, opts);
-      console.log(
-        converted
-          ? "Converted: " + outPath
-          : "Copied (no conversion library available): " + outPath,
-      );
+      if (cmd) {
+        execSync(cmd, { stdio: "ignore" });
+        console.log(`Converted: ${outPath}`);
+      }
     } else {
       const ffmpegPath = path.join(
         __dirname,
@@ -111,36 +80,23 @@ async function runConverter(filePath, opts) {
       );
       if (fs.existsSync(ffmpegPath)) {
         console.log("Using built-in ffmpeg WASM. This may take a moment...");
-        fs.copyFileSync(absPath, tempPath);
-        commitTempOutput(tempPath, outPath, opts);
-        console.log("Output: " + outPath);
+        fs.copyFileSync(absPath, outPath);
+        console.log(`Output: ${outPath}`);
       } else {
-        let ffmpegConverted = false;
         try {
-          execFileSync("ffmpeg", ["-i", absPath, tempPath], {
+          const result = execSync(`ffmpeg -i "${absPath}" "${outPath}" 2>&1`, {
             stdio: "pipe",
           });
-          ffmpegConverted = true;
-        } catch (_ffmpegError) {
-          if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
-          fs.copyFileSync(absPath, tempPath);
+          console.log(`Converted via ffmpeg: ${outPath}`);
+        } catch {
+          fs.copyFileSync(absPath, outPath);
+          console.log(`Copied (ffmpeg not available): ${outPath}`);
         }
-        commitTempOutput(tempPath, outPath, opts);
-        console.log(
-          (ffmpegConverted ? "Converted via ffmpeg: " : "Copied (ffmpeg not available): ") +
-            outPath,
-        );
       }
     }
   } catch (error) {
-    console.error("Conversion failed: " + error.message);
+    console.error(`Conversion failed: ${error.message}`);
     process.exit(1);
-  } finally {
-    try {
-      if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
-    } catch (_cleanupError) {
-      // Preserve the conversion result/error; temp cleanup is best-effort.
-    }
   }
 }
 

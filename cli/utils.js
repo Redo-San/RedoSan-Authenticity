@@ -301,10 +301,10 @@ function readPdfText(filePath) {
  * Persist output through a same-directory temporary file. By default, the
  * destination is created atomically and existing files are never replaced.
  * With force:true, the completed temporary file atomically replaces it.
- * @param {string} filePath
- * @param {string|Buffer|Uint8Array} content
- * @param {{force?: boolean}} [options]
- * @returns {string} absolute output path
+ * @param {string} filePath - Destination path.
+ * @param {string|Buffer|Uint8Array} content - Complete file contents.
+ * @param {{force?: boolean}} [options] - Explicit overwrite policy.
+ * @returns {string} Absolute output path.
  */
 function writeFileAtomic(filePath, content, options) {
   const opts = options || {};
@@ -333,18 +333,17 @@ function writeFileAtomic(filePath, content, options) {
     if (opts.force === true) {
       // Same-directory rename is atomic; failure leaves the prior file intact.
       fs.renameSync(tempPath, absPath);
-      tempExists = false;
     } else {
       // Hard-link creation is atomic and fails with EEXIST without touching
       // the existing destination. Both paths are on the same filesystem.
       fs.linkSync(tempPath, absPath);
       try {
         fs.unlinkSync(tempPath);
-      } catch (_cleanupError) {
-        // The completed destination is valid; a stale temp file is harmless.
+      } catch {
+        // The destination is already committed; a stale temp file is harmless.
       }
-      tempExists = false;
     }
+    tempExists = false;
     try {
       const dirFd = fs.openSync(dir, "r");
       try {
@@ -352,7 +351,7 @@ function writeFileAtomic(filePath, content, options) {
       } finally {
         fs.closeSync(dirFd);
       }
-    } catch (_directorySyncError) {
+    } catch {
       // Directory fsync is not supported on every platform (notably Windows).
     }
     return absPath;
@@ -360,14 +359,14 @@ function writeFileAtomic(filePath, content, options) {
     if (fd !== null) {
       try {
         fs.closeSync(fd);
-      } catch (_closeError) {
+      } catch {
         // Preserve the original write/commit error.
       }
     }
     if (tempExists) {
       try {
         fs.unlinkSync(tempPath);
-      } catch (_cleanupError) {
+      } catch {
         // Preserve the original write/commit error.
       }
     }
@@ -377,10 +376,10 @@ function writeFileAtomic(filePath, content, options) {
 
 /**
  * Write a text string to a file
- * @param {string} filePath
- * @param {string} content
- * @param {{force?: boolean}} [options]
- * @returns {string}
+ * @param {string} filePath - Destination path.
+ * @param {string} content - Text to write.
+ * @param {{force?: boolean}} [options] - Explicit overwrite policy.
+ * @returns {string} Absolute output path.
  */
 function writeFileText(filePath, content, options) {
   return writeFileAtomic(filePath, content, options);
