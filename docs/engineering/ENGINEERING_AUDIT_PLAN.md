@@ -419,3 +419,14 @@ Before ending or pausing any session:
 - Retrieved 41 pull_request workflow runs for that head: 39 queued and 2 skipped at retrieval time; no completed failure or success was returned. This is an incomplete/pending CI state, not a passing baseline. Cancelled runs on earlier heads remain distinct from failures. Re-query the exact head and inspect job logs if any run completes with failure, timed_out, or action_required.
 - No application source, test, or workflow files were changed or executed in this step. No workflow was rerun and no change was made to `main`.
 - Next: finish the CLI evidence-output audit (including report schema/provenance and write failure paths), then prioritize remediation across F-027–F-031. Do not mark the timestamp, DID, or forensic-report issues resolved until executable regression and interoperability tests exist.
+
+
+### 2026-12-20 — CI failure triage and Markdown repair
+
+- Inspected the user-supplied workflow job logs. The listed Markdownlint failures are real and repeatable across multiple runs; they report MD022 (heading spacing), MD032 (list spacing), MD034 (bare URLs), and MD012 (multiple consecutive blank lines) in the two audit documents.
+- Applied formatting-only repairs to `docs/engineering/ENGINEERING_AUDIT_PLAN.md` and `docs/engineering/ENGINEERING_FINDINGS_REGISTER.md`. This change is limited to Markdown whitespace and angle-bracket URL formatting; it does not change application code or finding semantics.
+- Commits: `18c4603186c410ecad133951008015a53c7dc86c` (audit plan) and `4a64e135437b2ee877cc176a70e19291fe596f57` (findings register).
+- Gitleaks job `155991787144` failed because Gitleaks reported `failed to scan Git repository: stderr is not empty`, followed by `no leaks found in partial scan` and action exit code 1. This is an incomplete scan, not a confirmed secret finding and not a clean scan. The log includes a repository-history range and the gitleaks action version; the next step is to inspect the exact git stderr / repository history state and reproduce with the same Gitleaks version and range before changing configuration or suppressing findings.
+- Later workflow jobs in the supplied set include successful Semgrep SAST, SonarJS, npm Audit, and TruffleHog Secret Detection. These successes do not supersede the independent Gitleaks failure or Markdownlint failures.
+- Validation status: formatting edits made; Markdownlint has NOT YET been rerun on the updated head. Gitleaks remains NOT RUN after triage. No source code or workflow files changed, no failed job was blindly rerun, and `main` was not modified.
+- Next: inspect Gitleaks complete logs and workflow configuration, identify whether its Git stderr is caused by shallow/missing history or repository objects, then run Markdownlint against the latest branch head and correct any residual findings before considering CI clean.
