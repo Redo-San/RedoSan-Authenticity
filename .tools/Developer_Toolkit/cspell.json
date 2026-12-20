@@ -1284,7 +1284,8 @@
     "upptime",
     "upptimerc",
     "pipefail",
-    "mktemp"
+    "mktemp",
+    "shebangs",
   ],
   "flagWords": [],
   "ignoreRegExpList": ["/[؀-ۿ]+/"],
