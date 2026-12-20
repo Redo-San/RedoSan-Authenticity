@@ -56,6 +56,32 @@ function getOtsClient() {
       if (client.Calendar && client.Calendar.RemoteCalendar) {
         client.Calendar.RemoteCalendar.prototype.timeout = 15_000;
       }
+  var streamDeserialization = client.Context && client.Context.StreamDeserialization;
+  if (!streamDeserialization || !streamDeserialization.prototype) {
+    throw new Error("OpenTimestamps bounded deserialization API is unavailable");
+  }
+  var contextPrototype = streamDeserialization.prototype;
+  if (!contextPrototype.__redoSanStrictVaruint) {
+    contextPrototype.readVaruint = function () {
+      var value = 0n;
+      for (var index = 0; index < 9; index++) {
+        var byte = this.read(1)[0];
+        value |= BigInt(byte & 0x7f) << BigInt(index * 7);
+        if ((byte & 0x80) === 0) {
+          if (value > BigInt(Number.MAX_SAFE_INTEGER)) {
+            throw new client.Context.DeserializationError(
+              "OpenTimestamps varuint exceeds JavaScript safe integer range",
+            );
+          }
+          return Number(value);
+        }
+      }
+      throw new client.Context.DeserializationError(
+        "OpenTimestamps varuint exceeds the 63-bit encoding limit",
+      );
+    };
+    contextPrototype.__redoSanStrictVaruint = true;
+  }
       return client;
     }
     throw new Error("OpenTimestamps secure utility API is unavailable");
@@ -122,10 +148,28 @@ function otsAttestationState(attestations, client) {
  * @param {Uint8Array|ArrayBuffer|number[]} bytes - Serialized OpenTimestamps proof.
  * @returns {{hash: Uint8Array, tag: number, detached: object, attestations: Array<object>}} Parsed proof and commitment digest. Parsed proof and commitment digest.
  */
+function assertStrictOtsTimestampTree(timestamp) {
+  var seenOperations = new Set();
+  timestamp.ops.forEach(function (childTimestamp, operation) {
+    var operationKey = operation.toString();
+    if (seenOperations.has(operationKey)) {
+      throw new Error("Invalid OpenTimestamps proof: repeated operation in timestamp fork");
+    }
+    seenOperations.add(operationKey);
+    assertStrictOtsTimestampTree(childTimestamp);
+  });
+}
+
+/**
+ * Deserialize and validate the complete OTS serialization and timestamp tree.
+ * @param {Uint8Array|ArrayBuffer|number[]} bytes - Serialized OpenTimestamps proof.
+ * @returns {{hash: Uint8Array, tag: number, detached: object, attestations: Array<object>}} Parsed proof and commitment digest.
+ */
 function otsParse(bytes) {
   var client = getOtsClient();
   var data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   var detached = client.DetachedTimestampFile.deserialize(data);
+  assertStrictOtsTimestampTree(detached.timestamp);
   if (detached.fileHashOp._HASHLIB_NAME() !== "sha256") {
     throw new Error("Unsupported OTS file hash: only SHA-256 is supported");
   }
@@ -247,7 +291,8 @@ async function fetchOtsEsploraBytes(url, maxBytes) {
 async function verifyOtsBitcoinHeader(entry) {
   if (
     !Number.isSafeInteger(entry.attestation.height) ||
-    entry.attestation.height < 0
+    entry.attestation.height < 0 ||
+    entry.attestation.height > 0xffffffff
   ) {
     throw new Error("Bitcoin attestation has an invalid block height");
   }

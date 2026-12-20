@@ -567,3 +567,13 @@ Before ending or pausing any session:
 - Replaced the browser Bitcoin-header byte-fill loop with a bounded `Uint8Array.from` conversion after strict 160-hex-character validation, avoiding a dynamic indexed write flagged by `security/detect-object-injection`.
 - Replaced the CLI block-hash string inequality with `crypto.timingSafeEqual` over the two already validated 32-byte hexadecimal hashes. The compared values are public block identifiers; the change also makes the comparison semantics explicit and removes the Reviewdog timing-attack diagnostic.
 - Validation for this follow-up: NOT RUN yet. A single consolidated commit will be created; fresh GitHub Actions results are required before marking these review threads closed or claiming the follow-up is green.
+
+
+### 2026-12-20 — OpenTimestamps parser hardening against current upstream baseline
+
+- Reviewed the official JavaScript client source and release state: upstream JavaScript 0.4.9 has not had a repository commit since 2022-03-30. The official Python client/library released 0.8.0/0.5.0 on 2026-10-27 with security and malformed-proof handling fixes.
+- Confirmed a protocol-parsing difference in the legacy JavaScript implementation: it stores fork operations in a JavaScript Map keyed by object identity, so semantically duplicate operations can survive deserialization, while the official Python 0.5.0 parser explicitly rejects repeated operations. The JavaScript varuint reader also has no encoded-length bound and relies on 32-bit bitwise arithmetic.
+- Added adapter-level strict parsing in both CLI and browser: at most nine varuint bytes, rejection above JavaScript's safe-integer range, duplicate-operation detection at every timestamp-tree node, and a 32-bit Bitcoin block-height ceiling.
+- Added regression tests for repeated operations in a fork, overlong varuint encodings, and out-of-range Bitcoin heights in both execution paths.
+- Upstream evidence: official release notes for `python-opentimestamps-v0.5.0` and `opentimestamps-client-v0.8.0`; upstream JavaScript repository history and npm package metadata. The reported npm dependency audit findings are not equated with vulnerabilities in the locally bundled artifact because its transport and packaging differ.
+- Validation: NOT RUN yet on this follow-up commit. Require CLI matrix, browser tests, ESLint/Reviewdog, Markdownlint, CodeQL, and independent Python 0.5.0 interoperability before closing F-032.

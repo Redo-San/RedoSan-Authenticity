@@ -46,6 +46,27 @@ function makeProof(fileBytes, kind) {
   return new Uint8Array(detached.serializeToBytes());
 }
 
+function makeDuplicateOperationProof(fileBytes) {
+  const client = globalThis.OpenTimestamps;
+  const detached = client.DetachedTimestampFile.fromBytes(
+    new client.Ops.OpSHA256(),
+    fileBytes,
+  );
+  const firstOperation = new client.Ops.OpAppend([0x01]);
+  const secondOperation = new client.Ops.OpAppend([0x01]);
+  const firstChild = new client.Timestamp(firstOperation.call(detached.timestamp.msg));
+  const secondChild = new client.Timestamp(secondOperation.call(detached.timestamp.msg));
+  firstChild.attestations.push(
+    new client.Notary.PendingAttestation("https://a.pool.opentimestamps.org"),
+  );
+  secondChild.attestations.push(
+    new client.Notary.BitcoinBlockHeaderAttestation(840000),
+  );
+  detached.timestamp.ops.set(firstOperation, firstChild);
+  detached.timestamp.ops.set(secondOperation, secondChild);
+  return new Uint8Array(detached.serializeToBytes());
+}
+
 function makeBitcoinHeader(merkleRoot, timestamp) {
   const header = Buffer.alloc(80);
   header.writeInt32LE(4, 0);
@@ -120,6 +141,35 @@ describe("Timestamp — OpenTimestamps protocol parsing", () => {
         (attestation) =>
           attestation instanceof client.Notary.BitcoinBlockHeaderAttestation,
       ),
+    );
+  });
+
+  it("rejects duplicate operations in a timestamp fork", () => {
+    const fileBytes = new TextEncoder().encode("duplicate fork fixture");
+    const proof = makeDuplicateOperationProof(fileBytes);
+    assert.throws(() => otsParse(proof), /repeated operation/);
+  });
+
+  it("rejects an overlong varuint during proof deserialization", () => {
+    const proof = makeProof(
+      new TextEncoder().encode("overlong varuint fixture"),
+      "pending",
+    );
+    const malformed = new Uint8Array(proof.length + 8);
+    malformed.set(proof.slice(0, 31), 0);
+    malformed.set([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80], 31);
+    malformed.set(proof.slice(32), 40);
+    assert.throws(() => otsParse(malformed));
+  });
+
+  it("rejects a Bitcoin block height outside the 32-bit protocol range", async () => {
+    const client = globalThis.OpenTimestamps;
+    const attestation = new client.Notary.BitcoinBlockHeaderAttestation(
+      0x100000000,
+    );
+    await assert.rejects(
+      () => verifyOtsBitcoinHeader({ attestation, msg: new Array(32).fill(0) }),
+      /invalid block height/,
     );
   });
 

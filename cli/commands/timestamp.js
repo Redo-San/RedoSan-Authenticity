@@ -16,6 +16,31 @@ const OpenTimestamps = require("../../vendor/opentimestamps.min.js");
 if (!OpenTimestamps.Utils) {
   throw new Error("Bundled OpenTimestamps utility API is unavailable");
 }
+const otsStreamDeserialization = OpenTimestamps.Context?.StreamDeserialization;
+if (!otsStreamDeserialization?.prototype) {
+  throw new Error("OpenTimestamps bounded deserialization API is unavailable");
+}
+if (!otsStreamDeserialization.prototype.__redoSanStrictVaruint) {
+  otsStreamDeserialization.prototype.readVaruint = function () {
+    let value = 0n;
+    for (let index = 0; index < 9; index++) {
+      const byte = this.read(1)[0];
+      value |= BigInt(byte & 0x7f) << BigInt(index * 7);
+      if ((byte & 0x80) === 0) {
+        if (value > BigInt(Number.MAX_SAFE_INTEGER)) {
+          throw new OpenTimestamps.Context.DeserializationError(
+            "OpenTimestamps varuint exceeds JavaScript safe integer range",
+          );
+        }
+        return Number(value);
+      }
+    }
+    throw new OpenTimestamps.Context.DeserializationError(
+      "OpenTimestamps varuint exceeds the 63-bit encoding limit",
+    );
+  };
+  otsStreamDeserialization.prototype.__redoSanStrictVaruint = true;
+}
 OpenTimestamps.Utils.randBytes = (length) =>
   Array.from(crypto.randomBytes(length));
 OpenTimestamps.Utils.randString = (length) =>
@@ -175,7 +200,11 @@ OpenTimestamps.verifyAttestation = function (attestation, msg, options) {
   if (!(attestation instanceof notary.BitcoinBlockHeaderAttestation)) {
     return Promise.reject(new Error("Unsupported OpenTimestamps attestation"));
   }
-  if (!Number.isSafeInteger(attestation.height) || attestation.height < 0) {
+  if (
+    !Number.isSafeInteger(attestation.height) ||
+    attestation.height < 0 ||
+    attestation.height > 0xffffffff
+  ) {
     return Promise.reject(
       new Error("Bitcoin attestation has an invalid block height"),
     );
@@ -411,10 +440,30 @@ function getAttestationState(attestations) {
  * @param {Uint8Array|ArrayBuffer|Buffer|number[]} bytes - Serialized OpenTimestamps proof.
  * @returns {{hash: Uint8Array, tag: number, detached: object, attestations: Array<object>}} Parsed proof and its commitment digest.
  */
+function assertStrictOtsTimestampTree(timestamp) {
+  const seenOperations = new Set();
+  timestamp.ops.forEach((childTimestamp, operation) => {
+    const operationKey = operation.toString();
+    if (seenOperations.has(operationKey)) {
+      throw new Error(
+        "Invalid OpenTimestamps proof: repeated operation in timestamp fork",
+      );
+    }
+    seenOperations.add(operationKey);
+    assertStrictOtsTimestampTree(childTimestamp);
+  });
+}
+
+/**
+ * Deserialize and validate the complete OTS serialization and timestamp tree.
+ * @param {Uint8Array|ArrayBuffer|Buffer|number[]} bytes - Serialized proof.
+ * @returns {{hash: Uint8Array, tag: number, detached: object, attestations: Array<object>}} Parsed proof and commitment digest.
+ */
 function otsParse(bytes) {
   const data =
     bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const detached = OpenTimestamps.DetachedTimestampFile.deserialize(data);
+  assertStrictOtsTimestampTree(detached.timestamp);
   const tag = detached.fileHashOp._HASHLIB_NAME();
   if (tag !== "sha256") {
     throw new Error(
