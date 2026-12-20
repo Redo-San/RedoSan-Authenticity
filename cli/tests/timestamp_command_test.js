@@ -22,6 +22,7 @@ function loadCmd(mocks) {
             mocks.getFileInfo ||
             (() => ({ name: "f", size: 1, type: "bin", ext: ".bin" })),
           fmtSize: mocks.fmtSize || ((s) => String(s) + " B"),
+          resolveOutputPath: (p) => path.resolve(p),
         };
       }
       // Fall through to actual require for node built-ins
@@ -111,6 +112,7 @@ describe("Timestamp Command — runTimestamp", () => {
               ext: ".bin",
             }),
             fmtSize: (s) => String(s) + " B",
+            resolveOutputPath: (p) => path.resolve(p),
           };
         }
         if (mod === "node:https" || mod === "https") return mockHttps;
@@ -175,6 +177,7 @@ describe("Timestamp Command — runTimestamp", () => {
               ext: ".bin",
             }),
             fmtSize: (s) => String(s) + " B",
+            resolveOutputPath: (p) => path.resolve(p),
           };
         return require(mod);
       },
@@ -215,6 +218,7 @@ describe("Timestamp Command — runTimestamp", () => {
             },
             getFileInfo: () => ({ name: "f", size: 0 }),
             fmtSize: (s) => String(s) + " B",
+            resolveOutputPath: (p) => path.resolve(p),
           };
         return require(mod);
       },
@@ -280,6 +284,7 @@ describe("Timestamp Command — runTimestamp", () => {
               ext: ".bin",
             }),
             fmtSize: (s) => String(s) + " B",
+            resolveOutputPath: (p) => path.resolve(p),
           };
         if (mod === "node:fs" || mod === "fs") {
           return Object.assign({}, fs, {
@@ -350,6 +355,7 @@ describe("Timestamp Command — runTimestamp", () => {
               ext: ".bin",
             }),
             fmtSize: (s) => String(s) + " B",
+            resolveOutputPath: (p) => path.resolve(p),
           };
         if (mod === "node:fs" || mod === "fs") {
           return Object.assign({}, fs, {
@@ -393,6 +399,7 @@ describe("Timestamp Command — runTimestamp", () => {
             readFileBytes: () => Buffer.from("data"),
             getFileInfo: () => ({ name: "f", size: 1 }),
             fmtSize: (s) => String(s) + " B",
+            resolveOutputPath: (p) => path.resolve(p),
           };
         if (mod === "node:fs" || mod === "fs") {
           return Object.assign({}, fs, {
@@ -447,6 +454,7 @@ describe("Timestamp Command — upgradeOts (https)", () => {
             readFileBytes: () => Buffer.from(""),
             getFileInfo: () => ({}),
             fmtSize: () => "",
+            resolveOutputPath: (p) => path.resolve(p),
           };
         if (mod === "https" || mod === "node:https") return mockHttps;
         return require(mod);
@@ -497,6 +505,7 @@ describe("Timestamp Command — upgradeOts (https)", () => {
             readFileBytes: () => Buffer.from(""),
             getFileInfo: () => ({}),
             fmtSize: () => "",
+            resolveOutputPath: (p) => path.resolve(p),
           };
         if (mod === "https" || mod === "node:https") return mockHttps;
         return require(mod);
@@ -555,6 +564,7 @@ describe("Timestamp Command — upgradeOts (https)", () => {
             readFileBytes: () => Buffer.from(""),
             getFileInfo: () => ({}),
             fmtSize: () => "",
+            resolveOutputPath: (p) => path.resolve(p),
           };
         if (mod === "https" || mod === "node:https") return mockHttps;
         return require(mod);
@@ -614,6 +624,7 @@ describe("Timestamp Command — upgradeOts (https)", () => {
             readFileBytes: () => Buffer.from(""),
             getFileInfo: () => ({}),
             fmtSize: () => "",
+            resolveOutputPath: (p) => path.resolve(p),
           };
         if (mod === "https" || mod === "node:https") return mockHttps;
         return require(mod);
@@ -677,6 +688,7 @@ describe("Timestamp Command — upgradeOts (https)", () => {
               ext: ".bin",
             }),
             fmtSize: (s) => String(s) + " B",
+            resolveOutputPath: (p) => path.resolve(p),
           };
         if (mod === "https" || mod === "node:https") return mockHttps;
         if (mod === "node:fs" || mod === "fs") {

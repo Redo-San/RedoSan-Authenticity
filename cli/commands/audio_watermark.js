@@ -1,6 +1,7 @@
 const path = require("node:path");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
+const { resolveOutputPath } = require("../utils");
 
 /**
  *
@@ -442,11 +443,15 @@ function extractDCT(wav, bitCount) {
  */
 async function runAudioWatermark(action, filePath, opts) {
   const absPath = path.resolve(filePath);
+  // The source WAV is an explicitly selected CLI input.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   if (!fs.existsSync(absPath)) {
     console.error("File not found:", absPath);
     process.exit(1);
   }
 
+  // The source WAV is an explicitly selected CLI input.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   const wav = fs.readFileSync(absPath);
   const key = deriveKey(opts.password || "");
   const algo = (opts.algo || "lsb").toLowerCase();
@@ -475,10 +480,13 @@ async function runAudioWatermark(action, filePath, opts) {
       process.exit(1);
     }
     const secretPath = path.resolve(opts.secret);
+    // The secret file is an explicitly selected CLI input.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     if (!fs.existsSync(secretPath)) {
       console.error("Secret file not found:", secretPath);
       process.exit(1);
     }
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     const msg = fs.readFileSync(secretPath, "utf-8");
     const msgBuf = Buffer.from(msg, "utf-8");
     const header = Buffer.from([0xaa, 0xbb]);
@@ -490,13 +498,16 @@ async function runAudioWatermark(action, filePath, opts) {
 
     const outBuf = impl.embed(wav, bits);
     let outPath = opts.output
-      ? path.resolve(opts.output)
+      ? resolveOutputPath(opts.output)
       : path.resolve("output.wav");
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     if (fs.existsSync(outPath) && fs.statSync(outPath).isDirectory())
       outPath = path.join(
         outPath,
         path.basename(filePath) + "-watermarked.wav",
       );
+    // outPath was validated by resolveOutputPath before writing.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     fs.writeFileSync(outPath, outBuf);
     console.log(
       `Audio watermark embedded (algorithm: ${algo}, ${msgBuf.length} bytes)`,
@@ -523,9 +534,12 @@ async function runAudioWatermark(action, filePath, opts) {
             2,
           );
           if (opts.output) {
-            let outPath = path.resolve(opts.output);
+            let outPath = resolveOutputPath(opts.output);
+            // eslint-disable-next-line security/detect-non-literal-fs-filename
             if (fs.existsSync(outPath) && fs.statSync(outPath).isDirectory())
               outPath = path.join(outPath, "extracted.json");
+            // outPath was validated by resolveOutputPath before writing.
+            // eslint-disable-next-line security/detect-non-literal-fs-filename
             fs.writeFileSync(outPath, json);
             console.log(`Extracted message saved to: ${outPath}`);
           } else {
@@ -533,9 +547,12 @@ async function runAudioWatermark(action, filePath, opts) {
           }
         } else {
           if (opts.output) {
-            let outPath = path.resolve(opts.output);
+            let outPath = resolveOutputPath(opts.output);
+            // eslint-disable-next-line security/detect-non-literal-fs-filename
             if (fs.existsSync(outPath) && fs.statSync(outPath).isDirectory())
               outPath = path.join(outPath, "extracted.txt");
+            // outPath was validated by resolveOutputPath before writing.
+            // eslint-disable-next-line security/detect-non-literal-fs-filename
             fs.writeFileSync(outPath, msg);
             console.log(`Extracted message saved to: ${outPath}`);
           } else {

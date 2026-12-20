@@ -7,14 +7,64 @@ const crypto = require("node:crypto");
 const zlib = require("node:zlib");
 
 /**
+ * Resolve a path and reject anything outside the supplied directory.
+ * @param {string} baseDir - Directory the resolved path must stay within.
+ * @param {string} userPath - Relative or absolute path to validate.
+ * @returns {string} Resolved path contained by the base directory.
+ */
+function resolveInside(baseDir, userPath) {
+  const base = path.resolve(baseDir);
+  const resolved = path.resolve(base, userPath);
+  const relative = path.relative(base, resolved);
+  if (
+    relative === ".." ||
+    relative.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relative)
+  ) {
+    throw new Error(`Path must stay inside ${base}: ${userPath}`);
+  }
+  return resolved;
+}
+
+/**
+ * Resolve a CLI output path. Relative paths stay within the working directory;
+ * an absolute path is an explicit user-selected destination.
+ * @param {string} userPath - Destination selected by the CLI user.
+ * @param {string} [baseDir] - Base directory for relative destinations.
+ * @returns {string} Resolved destination path.
+ */
+function resolveOutputPath(userPath, baseDir) {
+  if (path.isAbsolute(userPath)) return path.resolve(userPath);
+  return resolveInside(baseDir || process.cwd(), userPath);
+}
+
+/**
+ * Write a CLI result after validating its destination.
+ * @param {string} filePath - Destination selected by the CLI user.
+ * @param {string|Buffer|Uint8Array} data - Content to write.
+ * @param {string|object} [options] - Optional encoding or write options.
+ * @returns {string} Resolved destination path.
+ */
+function writeOutputFile(filePath, data, options) {
+  const outputPath = resolveOutputPath(filePath);
+  // The destination has been validated by resolveOutputPath above.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
+  fs.writeFileSync(outputPath, data, options);
+  return outputPath;
+}
+
+/**
  * Read a file and return as Uint8Array
  * @param filePath
  */
 function readFileBytes(filePath) {
   const absPath = path.resolve(filePath);
+  // CLI input files are explicitly selected by the user and may be outside CWD.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   if (!fs.existsSync(absPath)) {
     throw new Error(`File not found: ${absPath}`);
   }
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   return fs.readFileSync(absPath);
 }
 
@@ -33,9 +83,12 @@ function readFileArrayBuffer(filePath) {
  */
 function readFileText(filePath) {
   const absPath = path.resolve(filePath);
+  // CLI input files are explicitly selected by the user and may be outside CWD.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   if (!fs.existsSync(absPath)) {
     throw new Error(`File not found: ${absPath}`);
   }
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   return fs.readFileSync(absPath, "utf-8");
 }
 
@@ -303,9 +356,7 @@ function readPdfText(filePath) {
  * @param content
  */
 function writeFileText(filePath, content) {
-  const absPath = path.resolve(filePath);
-  fs.writeFileSync(absPath, content, "utf-8");
-  return absPath;
+  return writeOutputFile(filePath, content, "utf-8");
 }
 
 /**
@@ -314,6 +365,8 @@ function writeFileText(filePath, content) {
  */
 function getFileInfo(filePath) {
   const absPath = path.resolve(filePath);
+  // CLI input files are explicitly selected by the user and may be outside CWD.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   const stat = fs.statSync(absPath);
   const ext = path.extname(absPath).toLowerCase();
   const mimeMap = {
@@ -380,8 +433,7 @@ function saveImageData(imageData, outputPath) {
   const ctx = c.getContext("2d");
   ctx.putImageData(imageData, 0, 0);
   const buf = c.toBuffer("image/png");
-  fs.writeFileSync(outputPath, buf);
-  return outputPath;
+  return writeOutputFile(outputPath, buf);
 }
 
 /**
@@ -406,8 +458,8 @@ function outputResult(text, opts) {
     console.log(text);
   }
   if (opts.output) {
-    fs.writeFileSync(
-      path.resolve(opts.output),
+    writeOutputFile(
+      opts.output,
       typeof text === "string" ? text : JSON.stringify(text, null, 2),
     );
     console.log(`\nResults saved to: ${opts.output}`);
@@ -663,8 +715,8 @@ function checkDocumentThreats(data) {
 
 /**
  *
- * @param data
- * @param ext
+ * @param data File bytes to validate.
+ * @param ext File extension used for format-specific checks.
  */
 function checkFileStructure(data, ext) {
   const arr = data instanceof Uint8Array ? data : new Uint8Array(data);
@@ -754,14 +806,16 @@ function fileHasExt(fileName) {
 
 /**
  *
- * @param filePath
- * @param options
+ * @param filePath User-selected input file.
+ * @param options Optional validation settings.
  */
 function validateFile(filePath, options) {
   const opts = options || {};
   const absPath = path.resolve(filePath);
   var raw = null;
   var magic = null;
+  // CLI input files are explicitly selected by the user and may be outside CWD.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   if (!fs.existsSync(absPath)) throw new Error(`File not found: ${absPath}`);
 
   const ext = path.extname(absPath).toLowerCase();
@@ -776,6 +830,7 @@ function validateFile(filePath, options) {
 
   // 1b. Check files without extension by magic bytes
   if (!opts.allowDangerous && !fileHasExt(fileName)) {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     raw = fs.readFileSync(absPath).slice(0, 64);
     magic = hasDangerousMagic(raw);
     if (magic) {
@@ -785,6 +840,7 @@ function validateFile(filePath, options) {
     }
   }
 
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   const data = fs.readFileSync(absPath);
   const info = getFileInfo(filePath);
 
@@ -828,6 +884,9 @@ function validateFile(filePath, options) {
 }
 
 module.exports = {
+  resolveInside,
+  resolveOutputPath,
+  writeOutputFile,
   readFileBytes,
   readFileText,
   readDocumentText,

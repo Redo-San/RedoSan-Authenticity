@@ -1,6 +1,7 @@
 const path = require("node:path");
 const fs = require("node:fs");
 const { execSync } = require("node:child_process");
+const { resolveOutputPath } = require("../utils");
 
 /**
  *
@@ -9,6 +10,8 @@ const { execSync } = require("node:child_process");
  */
 async function runConverter(filePath, opts) {
   const absPath = path.resolve(filePath);
+  // The source file is an explicitly selected CLI input.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   if (!fs.existsSync(absPath)) {
     console.error("File not found:", absPath);
     process.exit(1);
@@ -23,7 +26,7 @@ async function runConverter(filePath, opts) {
   const ext = path.extname(absPath).toLowerCase();
   const base = path.basename(absPath, ext);
   const outPath = opts.output
-    ? path.resolve(opts.output)
+    ? resolveOutputPath(opts.output)
     : path.resolve(path.dirname(absPath), base + "." + format);
 
   const imageFormats = new Set([

@@ -6,6 +6,34 @@ const os = require("os");
 
 const utils = require("../utils");
 
+// ── resolveInside / resolveOutputPath ──
+describe("cli/utils — output path confinement", () => {
+  it("allows output paths inside the selected base directory", () => {
+    const baseDir = path.join(os.tmpdir(), "redosan-output-root");
+    assert.equal(
+      utils.resolveInside(baseDir, path.join("nested", "result.txt")),
+      path.join(baseDir, "nested", "result.txt"),
+    );
+  });
+
+  it("rejects relative paths that escape the selected base directory", () => {
+    const baseDir = path.join(os.tmpdir(), "redosan-output-root");
+    assert.throws(
+      () => utils.resolveInside(baseDir, path.join("..", "outside.txt")),
+      /Path must stay inside/,
+    );
+    assert.throws(
+      () => utils.writeOutputFile(path.join("..", "outside.txt"), "blocked"),
+      /Path must stay inside/,
+    );
+  });
+
+  it("preserves explicitly selected absolute output paths", () => {
+    const absolutePath = path.join(os.tmpdir(), "redosan-explicit-output.txt");
+    assert.equal(utils.resolveOutputPath(absolutePath), absolutePath);
+  });
+});
+
 // ── fmtSize ──
 describe("cli/utils — fmtSize", () => {
   it("returns B for bytes < 1024", () => {
