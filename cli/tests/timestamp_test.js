@@ -56,6 +56,35 @@ describe("Timestamp — OpenTimestamps protocol parsing", () => {
     );
   });
 
+  it("preserves multiple attestations attached to the same message", () => {
+    const client = globalThis.OpenTimestamps;
+    const bytes = new TextEncoder().encode("multiple attestations");
+    const detached = client.DetachedTimestampFile.fromBytes(
+      new client.Ops.OpSHA256(),
+      bytes,
+    );
+    detached.timestamp.attestations.push(
+      new client.Notary.PendingAttestation(
+        "https://a.pool.opentimestamps.org",
+      ),
+      new client.Notary.BitcoinBlockHeaderAttestation(840000),
+    );
+    const parsed = otsParse(detached.serializeToBytes());
+    assert.equal(parsed.attestations.length, 2);
+    assert.ok(
+      parsed.attestations.some(
+        (attestation) =>
+          attestation instanceof client.Notary.PendingAttestation,
+      ),
+    );
+    assert.ok(
+      parsed.attestations.some(
+        (attestation) =>
+          attestation instanceof client.Notary.BitcoinBlockHeaderAttestation,
+      ),
+    );
+  });
+
   it("rejects a bare header-and-hash prefix as an invalid OTS proof", () => {
     const header = new Uint8Array([
       0x00, 0x4f, 0x70, 0x65, 0x6e, 0x54, 0x69, 0x6d, 0x65, 0x73, 0x74,
@@ -102,7 +131,7 @@ describe("Timestamp — proof creation and upgrade", () => {
       const file = { arrayBuffer: async () => bytes.buffer };
       await assert.rejects(
         () => otsCreateForFile(file),
-        /No OpenTimestamps calendar returned a valid commitment/,
+        /No supported pending-calendar or Bitcoin block-header attestation was returned/,
       );
     } finally {
       client.stamp = originalStamp;

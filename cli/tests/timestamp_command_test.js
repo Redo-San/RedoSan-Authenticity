@@ -65,6 +65,35 @@ describe("OpenTimestamps CLI — protocol parser", () => {
     );
   });
 
+  it("preserves multiple attestations attached to the same message", () => {
+    const file = Buffer.from("multiple attestations");
+    const detached = OpenTimestamps.DetachedTimestampFile.fromBytes(
+      new OpenTimestamps.Ops.OpSHA256(),
+      file,
+    );
+    detached.timestamp.attestations.push(
+      new OpenTimestamps.Notary.PendingAttestation(
+        "https://a.pool.opentimestamps.org",
+      ),
+      new OpenTimestamps.Notary.BitcoinBlockHeaderAttestation(840000),
+    );
+    const parsed = otsParse(detached.serializeToBytes());
+    assert.equal(parsed.attestations.length, 2);
+    assert.ok(
+      parsed.attestations.some(
+        (attestation) =>
+          attestation instanceof OpenTimestamps.Notary.PendingAttestation,
+      ),
+    );
+    assert.ok(
+      parsed.attestations.some(
+        (attestation) =>
+          attestation instanceof
+          OpenTimestamps.Notary.BitcoinBlockHeaderAttestation,
+      ),
+    );
+  });
+
   it("rejects the former header-plus-hash pseudo-proof", () => {
     const header = Buffer.from([
       0x00, 0x4f, 0x70, 0x65, 0x6e, 0x54, 0x69, 0x6d, 0x65, 0x73, 0x74,
@@ -78,10 +107,20 @@ describe("OpenTimestamps CLI — protocol parser", () => {
   it("loads the bundled client and treats PendingAttestation as unverified", async () => {
     const proof = makeProof(Buffer.from("client compatibility"), "pending");
     const parsed = otsParse(proof);
-    const result = await OpenTimestamps.verifyTimestamp(parsed.detached.timestamp, {
-      timeout: 100,
-    });
-    assert.deepEqual(result, {});
+    const original = OpenTimestamps.DetachedTimestampFile.fromBytes(
+      parsed.detached.fileHashOp,
+      Buffer.from("client compatibility"),
+    );
+    const originalUpgradeTimestamp = OpenTimestamps.upgradeTimestamp;
+    OpenTimestamps.upgradeTimestamp = async () => false;
+    try {
+      const result = await OpenTimestamps.verify(parsed.detached, original, {
+        timeout: 100,
+      });
+      assert.deepEqual(result, {});
+    } finally {
+      OpenTimestamps.upgradeTimestamp = originalUpgradeTimestamp;
+    }
   });
 });
 

@@ -17,10 +17,47 @@ jobs:
           script: |
             const SIZE_LABELS = ['size/small', 'size/medium', 'size/large'];
 
-            const pr = await github.rest.pulls.get({
-              ...context.repo,
-              pull_number: context.issue.number
-            });
+            async function withGitHubRetry(operation, description) {
+              const retryableStatuses = new Set([429, 500, 502, 503, 504]);
+              for (let attempt = 0; attempt < 4; attempt += 1) {
+                try {
+                  return await operation();
+                } catch (error) {
+                  const status = error.status || error.response?.status;
+                  if (!retryableStatuses.has(status) || attempt === 3) {
+                    throw error;
+                  }
+                  const retryAfterHeader =
+                    error.response?.headers?.["retry-after"];
+                  const retryAfterMs = Number(retryAfterHeader) * 1000;
+                  const delayMs =
+                    Number.isFinite(retryAfterMs) && retryAfterMs > 0
+                      ? Math.min(retryAfterMs, 10000)
+                      : 500 * 2 ** attempt;
+                  core.warning(
+                    description +
+                      " failed with HTTP " +
+                      status +
+                      "; retrying in " +
+                      delayMs +
+                      " ms (attempt " +
+                      (attempt + 1) +
+                      "/4).",
+                  );
+                  await new Promise((resolve) => setTimeout(resolve, delayMs));
+                }
+              }
+              throw new Error(description + " failed after retries");
+            }
+
+            const pr = await withGitHubRetry(
+              () =>
+                github.rest.pulls.get({
+                  ...context.repo,
+                  pull_number: context.issue.number
+                }),
+              "Read pull request metadata",
+            );
 
             const total = pr.data.additions + pr.data.deletions;
             let label;
@@ -32,44 +69,69 @@ jobs:
               label = 'size/large';
             }
 
-            const { data: allLabels } = await github.rest.issues.listLabelsOnIssue({
-              ...context.repo,
-              issue_number: context.issue.number
-            });
+            const { data: allLabels } = await withGitHubRetry(
+              () =>
+                github.rest.issues.listLabelsOnIssue({
+                  ...context.repo,
+                  issue_number: context.issue.number
+                }),
+              "List pull request labels",
+            );
 
             for (const l of allLabels) {
               if (SIZE_LABELS.includes(l.name) && l.name !== label) {
-                await github.rest.issues.removeLabel({
-                  ...context.repo,
-                  issue_number: context.issue.number,
-                  name: l.name
-                }).catch(() => {});
+                await withGitHubRetry(
+                  () =>
+                    github.rest.issues.removeLabel({
+                      ...context.repo,
+                      issue_number: context.issue.number,
+                      name: l.name
+                    }),
+                  "Remove stale size label",
+                );
               }
             }
 
             const names = allLabels.map(l => l.name);
             if (!names.includes(label)) {
               try {
-                await github.rest.issues.addLabels({
-                  ...context.repo,
-                  issue_number: context.issue.number,
-                  labels: [label]
-                });
-              } catch {
-                try {
-                  await github.rest.issues.createLabel({
-                    ...context.repo,
-                    name: label,
-                    color: total < 50 ? 'bfe5bf' : total < 300 ? 'fef2c0' : 'f9d0c4',
-                    description: total < 50 ? 'Small PR (< 50 lines)' : total < 300 ? 'Medium PR (50-299 lines)' : 'Large PR (300+ lines)'
-                  });
-                  await github.rest.issues.addLabels({
-                    ...context.repo,
-                    issue_number: context.issue.number,
-                    labels: [label]
-                  });
-                } catch (createErr) {
-                  core.warning('Size label could not be applied: ' + (createErr && createErr.message ? createErr.message : String(createErr)));
+                await withGitHubRetry(
+                  () =>
+                    github.rest.issues.addLabels({
+                      ...context.repo,
+                      issue_number: context.issue.number,
+                      labels: [label]
+                    }),
+                  "Apply size label",
+                );
+              } catch (addError) {
+                if (![404, 422].includes(addError.status)) {
+                  throw addError;
                 }
+                try {
+                  await withGitHubRetry(
+                    () =>
+                      github.rest.issues.createLabel({
+                        ...context.repo,
+                        name: label,
+                        color: total < 50 ? 'bfe5bf' : total < 300 ? 'fef2c0' : 'f9d0c4',
+                        description: total < 50 ? 'Small PR (< 50 lines)' : total < 300 ? 'Medium PR (50-299 lines)' : 'Large PR (300+ lines)'
+                      }),
+                    "Create missing size label",
+                  );
+                } catch (createError) {
+                  if (createError.status !== 422) {
+                    throw createError;
+                  }
+                }
+                await withGitHubRetry(
+                  () =>
+                    github.rest.issues.addLabels({
+                      ...context.repo,
+                      issue_number: context.issue.number,
+                      labels: [label]
+                    }),
+                  "Apply newly created size label",
+                );
               }
             }

@@ -21,46 +21,57 @@ function getOtsClient() {
   var client =
     typeof OpenTimestamps !== "undefined" ? OpenTimestamps : null;
   if (
-    !client ||
-    !client.DetachedTimestampFile ||
-    !client.Ops ||
-    !client.Notary
+    client &&
+    client.DetachedTimestampFile &&
+    client.Ops &&
+    client.Notary
   ) {
-    throw new Error("OpenTimestamps protocol client is not loaded");
-  }
-  if (!client.Utils) {
+    if (client.Utils) {
+      client.Utils.randBytes = function (length) {
+        if (
+          typeof crypto === "undefined" ||
+          typeof crypto.getRandomValues !== "function"
+        ) {
+          throw new Error(
+            "Cryptographically secure randomness (crypto.getRandomValues) is required",
+          );
+        }
+        var bytes = new Uint8Array(length);
+        crypto.getRandomValues(bytes);
+        return Array.from(bytes);
+      };
+      client.Utils.randString = function (length) {
+        var bytes = client.Utils.randBytes(Math.ceil(length / 2));
+        return bytes
+          .map(function (byte) {
+            return byte.toString(16).padStart(2, "0");
+          })
+          .join("")
+          .slice(0, length);
+      };
+      if (client.Calendar && client.Calendar.RemoteCalendar) {
+        client.Calendar.RemoteCalendar.prototype.timeout = 15_000;
+      }
+      return client;
+    }
     throw new Error("OpenTimestamps secure utility API is unavailable");
   }
-  client.Utils.randBytes = function (length) {
-    if (
-      typeof crypto === "undefined" ||
-      typeof crypto.getRandomValues !== "function"
-    ) {
-      throw new Error(
-        "Cryptographically secure randomness (crypto.getRandomValues) is required",
-      );
-    }
-    var bytes = new Uint8Array(length);
-    crypto.getRandomValues(bytes);
-    return Array.from(bytes);
-  };
-  client.Utils.randString = function (length) {
-    var bytes = client.Utils.randBytes(Math.ceil(length / 2));
-    return bytes
-      .map(function (byte) {
-        return byte.toString(16).padStart(2, "0");
-      })
-      .join("")
-      .slice(0, length);
-  };
-  if (client.Calendar && client.Calendar.RemoteCalendar) {
-    client.Calendar.RemoteCalendar.prototype.timeout = 15000;
-  }
-  return client;
+  throw new Error("OpenTimestamps protocol client is not loaded");
+}
+
+function collectOtsAttestations(timestamp, attestations) {
+  timestamp.attestations.forEach(function (attestation) {
+    attestations.push(attestation);
+  });
+  timestamp.ops.forEach(function (childTimestamp) {
+    collectOtsAttestations(childTimestamp, attestations);
+  });
 }
 
 function otsAttestations(detached) {
-  return Array.from(detached.timestamp.allAttestations().values());
+  var attestations = [];
+  collectOtsAttestations(detached.timestamp, attestations);
+  return attestations;
 }
 
 function otsAttestationState(attestations, client) {
@@ -187,7 +198,7 @@ async function otsVerifyForFile(fileBytes, otsBytes) {
   var verification;
   try {
     verification = await client.verify(parsed.detached, original, {
-      timeout: 15000,
+      timeout: 15_000,
     });
   } catch (error) {
     return {
@@ -210,9 +221,9 @@ async function otsVerifyForFile(fileBytes, otsBytes) {
     };
   }
   if (
+    finalState === "bitcoin_block_header_attestation" &&
     verification &&
-    verification.bitcoin &&
-    finalState === "bitcoin_block_header_attestation"
+    verification.bitcoin
   ) {
     return {
       status: "verified_blockchain_attestation",
@@ -424,42 +435,49 @@ async function handleOtsVerify() {
       new Uint8Array(buffers[1]),
     );
     var message;
-    if (result.status === "verified_blockchain_attestation") {
-      message =
-        "✓ Bitcoin block-header attestation VERIFIED.\n\nBlock height: " +
-        result.bitcoin.height +
-        "\nAttested time: " +
-        new Date(result.bitcoin.attestedTime * 1000).toISOString() +
-        "\n\nFile SHA-256: " +
-        result.fileHash +
-        "\n.ots SHA-256: " +
-        result.proofHash +
-        "\n\nVerification used an Esplora light-client block-header lookup. A remote explorer is not an independent full-node consensus check.";
-    } else if (result.status === "pending_calendar_attestation") {
-      message =
-        "PENDING: The file hash matches the proof, but no Bitcoin block-header attestation has been verified. This is not a verified blockchain timestamp.\n\nFile SHA-256: " +
-        result.fileHash +
-        "\n.ots SHA-256: " +
-        result.proofHash;
-    } else if (result.status === "hash_mismatch") {
-      message =
-        "✗ HASH MISMATCH: the file bytes do not match the .ots commitment.\n\nFile SHA-256: " +
-        result.fileHash +
-        "\n.ots SHA-256: " +
-        result.proofHash;
-    } else if (result.status === "hash_matches_only") {
-      message =
-        "HASH MATCH ONLY: the file bytes match the commitment, but no timestamp attestation was found. A matching hash alone does not prove when the file existed.";
-    } else if (result.status === "unsupported_attestation") {
-      message =
-        "NOT VERIFIED: the proof contains an attestation type this client cannot validate.";
-    } else if (result.status === "attestation_not_verified") {
-      message =
-        "NOT VERIFIED: the proof contains a Bitcoin block-header attestation, but it was not successfully validated.";
-    } else {
-      message =
-        "NOT VERIFIED: " +
-        (result.error || "the proof could not be parsed or validated.");
+    switch (result.status) {
+      case "verified_blockchain_attestation":
+        message =
+          "✓ Bitcoin block-header attestation VERIFIED.\n\nBlock height: " +
+          result.bitcoin.height +
+          "\nAttested time: " +
+          new Date(result.bitcoin.attestedTime * 1000).toISOString() +
+          "\n\nFile SHA-256: " +
+          result.fileHash +
+          "\n.ots SHA-256: " +
+          result.proofHash +
+          "\n\nVerification used an Esplora light-client block-header lookup. A remote explorer is not an independent full-node consensus check.";
+        break;
+      case "pending_calendar_attestation":
+        message =
+          "PENDING: The file hash matches the proof, but no Bitcoin block-header attestation has been verified. This is not a verified blockchain timestamp.\n\nFile SHA-256: " +
+          result.fileHash +
+          "\n.ots SHA-256: " +
+          result.proofHash;
+        break;
+      case "hash_mismatch":
+        message =
+          "✗ HASH MISMATCH: the file bytes do not match the .ots commitment.\n\nFile SHA-256: " +
+          result.fileHash +
+          "\n.ots SHA-256: " +
+          result.proofHash;
+        break;
+      case "hash_matches_only":
+        message =
+          "HASH MATCH ONLY: the file bytes match the commitment, but no timestamp attestation was found. A matching hash alone does not prove when the file existed.";
+        break;
+      case "unsupported_attestation":
+        message =
+          "NOT VERIFIED: the proof contains an attestation type this client cannot validate.";
+        break;
+      case "attestation_not_verified":
+        message =
+          "NOT VERIFIED: the proof contains a Bitcoin block-header attestation, but it was not successfully validated.";
+        break;
+      default:
+        message =
+          "NOT VERIFIED: " +
+          (result.error || "the proof could not be parsed or validated.");
     }
     setText("ts-output", message);
   } catch (error) {

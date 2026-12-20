@@ -420,7 +420,6 @@ Before ending or pausing any session:
 - No application source, test, or workflow files were changed or executed in this step. No workflow was rerun and no change was made to `main`.
 - Next: finish the CLI evidence-output audit (including report schema/provenance and write failure paths), then prioritize remediation across F-027–F-031. Do not mark the timestamp, DID, or forensic-report issues resolved until executable regression and interoperability tests exist.
 
-
 ### 2026-12-20 — CI failure triage and Markdown repair
 
 - Inspected the user-supplied workflow job logs. The listed Markdownlint failures are real and repeatable across multiple runs; they report MD022 (heading spacing), MD032 (list spacing), MD034 (bare URLs), and MD012 (multiple consecutive blank lines) in the two audit documents.
@@ -431,14 +430,12 @@ Before ending or pausing any session:
 - Validation status: formatting edits made; Markdownlint has NOT YET been rerun on the updated head. Gitleaks remains NOT RUN after triage. No source code or workflow files changed, no failed job was blindly rerun, and `main` was not modified.
 - Next: inspect Gitleaks complete logs and workflow configuration, identify whether its Git stderr is caused by shallow/missing history or repository objects, then run Markdownlint against the latest branch head and correct any residual findings before considering CI clean.
 
-
 ### 2026-12-20 — Gitleaks root-cause identified
 
 - Retrieved the complete log for failed Gitleaks job `155991787144` from run `50554826145` and inspected the workflow definition `.github/workflows/secret-scan-gitleaks.yml`.
 - Root cause is now explicit: the action invokes `git log -p -U0 --no-merges --first-parent 88ffc9acb9813aacf53e9dd5e354cdf933369329^..c59682e6a0bc244de1fca47c226ed8f5cd78459a`, and Git returns `fatal: Invalid revision range ...`. Gitleaks then reports `scanned ~0 bytes` and a partial scan. The job fails because its computed PR scan range references revisions that are not resolvable in the checked-out merge commit's Git history. This is a scan-range/history-resolution failure, not evidence of a detected secret and not a clean scan.
 - The workflow already uses `actions/checkout` with `fetch-depth: 0`; therefore a simplistic shallow-clone explanation is not supported by this log. Do not add `continue-on-error`, suppress Gitleaks, or treat the partial scan as passing. Next remediation should use a range that is demonstrably present (or the action's supported PR base/head inputs) and validate the exact base/head commits with `git cat-file -e` before scanning. Keep full-history scanning where required and preserve nonzero exit on genuine findings.
 - The Markdown documents were reformatted in commits `18c4603186c410ecad133951008015a53c7dc86c` and `4a64e135437b2ee877cc176a70e19291fe596f57`. A further plan-only commit records this Gitleaks diagnosis. At the time of recheck, no workflow runs had yet been returned for the then-current PR head, so neither Markdownlint nor Gitleaks can yet be marked PASS after the fixes.
-
 
 ### 2026-12-20 — Batch policy and Gitleaks history-fetch remediation
 
@@ -449,8 +446,6 @@ Before ending or pausing any session:
 - The Markdownlint formatting corrections are already in the current branch; this batch does not create additional commits for those same changes. Markdownlint and Gitleaks have NOT yet been rerun against the resulting commit, so the repair remains pending CI confirmation.
 - Next: after this single batch commit triggers Actions, inspect the exact Gitleaks and Markdownlint job conclusions and logs. If the base fetch guard passes but Gitleaks still cannot resolve its computed first-commit parent, replace the action's implicit range with an explicit, verified range in a separately reviewed follow-up batch; do not mask the error.
 
-
-
 ### 2026-12-20 — Face CSPRNG fail-closed remediation staged
 
 - Confirmed the three audited Face RNG downgrade paths: WebAuthn challenge generation, FaceCrypto salt/IV generation, and FaceFuzzy random-secret generation.
@@ -459,8 +454,6 @@ Before ending or pausing any session:
 - Updated findings F-005, F-006, and F-012 to distinguish code remediation from the remaining local-only WebAuthn trust-boundary question.
 - Validation status: source/test changes staged; focused tests NOT RUN locally because this session has no checked-out working tree/runtime. The audit branch's current GitHub Actions matrix is still queued, so CI confirmation is pending. Do not mark these findings closed until the exact jobs pass.
 - No changes have been made to `main`; all changes are intended for the existing draft PR #674 in one batched commit.
-
-
 
 ### 2026-12-20 — OpenTimestamps protocol integration staged
 
@@ -472,3 +465,13 @@ Before ending or pausing any session:
 - The timestamp loader now loads the bundled OpenTimestamps client before the timestamp UI.
 - Recorded F-032 for the age/dependency surface of the bundled v0.4.9 client. The code integration does not remove that maintenance risk.
 - Validation status: source and tests staged; no local runtime is available. CLI suite, browser E2E, Markdownlint, Gitleaks, and independent OpenTimestamps Python-client interoperability must pass before these findings can be closed.
+
+### 2026-12-20 — OpenTimestamps CI failure analysis and corrective changes
+
+- Reviewed the linked CLI and unit job logs rather than treating the aggregate workflow status as the diagnosis. The CLI job failed because the timestamp command test called a non-public `verifyTimestamp` entry point instead of the documented detached-file `verify()` API; the test now uses `verify()` with calendar upgrade stubbed to avoid network dependence.
+- The browser/CLI protocol test suite had two stale expectations: the no-calendar error assertion no longer matched the fail-closed error, and the upgrade regression did not account for multiple attestations attached to the same message. Updated the expected error and replaced the lossy `allAttestations()` Map projection with a recursive traversal of each timestamp node's attestation list and operation children.
+- Corrected the ESLint errors reported for the OTS paths: negated client checks, numeric separator grouping, condition ordering, switch-based status rendering, promise rejection chaining, immutable array reversal, and escaped newline literals.
+- Added the missing OTS terminology to the spelling dictionary and normalized audit Markdown spacing/links to satisfy Markdownlint.
+- The PR-size label workflow failed on a transient GitHub REST HTTP 503 while fetching PR metadata. Added bounded exponential retries for retryable GitHub API statuses and made exhausted transient failures remain visible as workflow failures rather than silently skipping label updates.
+- The Reviewdog job also failed while retrieving the PR diff after GitHub returned HTTP 503. This is a GitHub API availability failure, not an ESLint finding; no error suppression or reporter downgrade was introduced. The next run must confirm whether the transient API failure clears.
+- Validation status: fixes staged on the audit branch; none of these corrections are considered validated until the new commit's CI jobs complete. The older failed runs remain historical records.

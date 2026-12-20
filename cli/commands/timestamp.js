@@ -63,7 +63,9 @@ function requestHttps(url, method, body, headers, timeout, maxBytes, redirects) 
             timeout,
             maxBytes,
             redirectCount + 1,
-          ).then(resolve, reject);
+          )
+            .then(resolve)
+            .catch(reject);
           return;
         }
         const chunks = [];
@@ -201,7 +203,7 @@ OpenTimestamps.verifyAttestation = function (attestation, msg, options) {
         throw new Error("Esplora returned an invalid or mismatched block header response");
       }
       const attestedTime = attestation.verifyAgainstBlockheader(
-        msg.slice().reverse(),
+        msg.toReversed(),
         { merkleroot: block.merkle_root, time: block.timestamp },
       );
       return {
@@ -223,8 +225,19 @@ if (
     VERIFY_TIMEOUT_MS;
 }
 
+function collectAttestations(timestamp, attestations) {
+  timestamp.attestations.forEach((attestation) => {
+    attestations.push(attestation);
+  });
+  timestamp.ops.forEach((childTimestamp) => {
+    collectAttestations(childTimestamp, attestations);
+  });
+}
+
 function getAttestations(detached) {
-  return Array.from(detached.timestamp.allAttestations().values());
+  const attestations = [];
+  collectAttestations(detached.timestamp, attestations);
+  return attestations;
 }
 
 function getAttestationState(attestations) {
@@ -416,14 +429,14 @@ async function runVerify(filePath, opts) {
   const initialState = getAttestationState(parsed.attestations);
   if (initialState === "unsupported_attestation") {
     console.log(
-      "\\nNOT VERIFIED: the proof contains an attestation type this CLI cannot validate.",
+      String.raw`\nNOT VERIFIED: the proof contains an attestation type this CLI cannot validate.`,
     );
     process.exitCode = 2;
     return { status: "unsupported_attestation" };
   }
   if (initialState === "hash_matches_only") {
     console.log(
-      "\\nHASH MATCH ONLY: file bytes match the commitment, but no timestamp attestation was found.",
+      String.raw`\nHASH MATCH ONLY: file bytes match the commitment, but no timestamp attestation was found.`,
     );
     console.log("A matching hash alone does not prove when the file existed.");
     process.exitCode = 2;
@@ -443,7 +456,7 @@ async function runVerify(filePath, opts) {
     );
   } catch (error) {
     console.error(
-      "\\nNOT VERIFIED: the attestation could not be validated: " +
+      String.raw`\nNOT VERIFIED: the attestation could not be validated: ` +
         error.message,
     );
     console.error(
@@ -456,15 +469,15 @@ async function runVerify(filePath, opts) {
   const finalState = getAttestationState(getAttestations(parsed.detached));
   if (finalState === "unsupported_attestation") {
     console.log(
-      "\\nNOT VERIFIED: the upgraded proof contains an unsupported attestation type.",
+      String.raw`\nNOT VERIFIED: the upgraded proof contains an unsupported attestation type.`,
     );
     process.exitCode = 2;
     return { status: "unsupported_attestation" };
   }
   if (
+    finalState !== "bitcoin_block_header_attestation" ||
     !verification ||
-    !verification.bitcoin ||
-    finalState !== "bitcoin_block_header_attestation"
+    !verification.bitcoin
   ) {
     const status =
       finalState === "pending_calendar_attestation"
@@ -472,15 +485,15 @@ async function runVerify(filePath, opts) {
         : "attestation_not_verified";
     console.log(
       status === "pending_calendar_attestation"
-        ? "\\nPENDING: file hash matches, but no Bitcoin block-header attestation has been verified."
-        : "\\nNOT VERIFIED: no Bitcoin block-header attestation was successfully validated.",
+        ? String.raw`\nPENDING: file hash matches, but no Bitcoin block-header attestation has been verified.`
+        : String.raw`\nNOT VERIFIED: no Bitcoin block-header attestation was successfully validated.`,
     );
     process.exitCode = 2;
     return { status };
   }
 
   const block = verification.bitcoin;
-  console.log("\\n✓ Bitcoin block-header attestation verified");
+  console.log(String.raw`\n✓ Bitcoin block-header attestation verified`);
   console.log("Block height: " + block.height);
   console.log(
     "Attested time: " + new Date(block.attestedTime * 1000).toISOString(),
