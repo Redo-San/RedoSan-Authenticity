@@ -1,6 +1,7 @@
 const path = require("node:path");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
+const { writeFileAtomic } = require("../utils");
 
 /**
  *
@@ -67,7 +68,7 @@ async function runDid(action, file, opts) {
     const outPath = opts.output
       ? path.resolve(opts.output)
       : path.resolve("did-identity.json");
-    fs.writeFileSync(outPath, JSON.stringify(output, null, 2));
+    writeFileAtomic(outPath, JSON.stringify(output, null, 2), { force: opts.force === true });
     console.log(`DID generated: ${did}`);
     console.log(`Saved to: ${outPath}`);
     console.log("⚠️  Keep your private key secure!");
@@ -133,7 +134,7 @@ async function runDid(action, file, opts) {
     const outPath = opts.output
       ? path.resolve(opts.output)
       : path.resolve(absPath + ".sig.json");
-    fs.writeFileSync(outPath, JSON.stringify(sigOutput, null, 2));
+    writeFileAtomic(outPath, JSON.stringify(sigOutput, null, 2), { force: opts.force === true });
     console.log(`File signed with ${didIdentity.did}`);
     console.log(`Signature saved to: ${outPath}`);
   }

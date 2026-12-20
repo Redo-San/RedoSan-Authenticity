@@ -1,4 +1,5 @@
 const path = require("node:path");
+const { writeFileAtomic } = require("../utils");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
 
@@ -497,7 +498,7 @@ async function runAudioWatermark(action, filePath, opts) {
         outPath,
         path.basename(filePath) + "-watermarked.wav",
       );
-    fs.writeFileSync(outPath, outBuf);
+    writeFileAtomic(outPath, outBuf, { force: opts.force === true });
     console.log(
       `Audio watermark embedded (algorithm: ${algo}, ${msgBuf.length} bytes)`,
     );
@@ -526,7 +527,7 @@ async function runAudioWatermark(action, filePath, opts) {
             let outPath = path.resolve(opts.output);
             if (fs.existsSync(outPath) && fs.statSync(outPath).isDirectory())
               outPath = path.join(outPath, "extracted.json");
-            fs.writeFileSync(outPath, json);
+            writeFileAtomic(outPath, json, { force: opts.force === true });
             console.log(`Extracted message saved to: ${outPath}`);
           } else {
             console.log(json);
@@ -536,7 +537,7 @@ async function runAudioWatermark(action, filePath, opts) {
             let outPath = path.resolve(opts.output);
             if (fs.existsSync(outPath) && fs.statSync(outPath).isDirectory())
               outPath = path.join(outPath, "extracted.txt");
-            fs.writeFileSync(outPath, msg);
+            writeFileAtomic(outPath, msg, { force: opts.force === true });
             console.log(`Extracted message saved to: ${outPath}`);
           } else {
             console.log(`Extracted message: ${msg}`);

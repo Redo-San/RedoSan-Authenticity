@@ -10,6 +10,7 @@ const {
   getFileInfo,
   validateFile,
   stripC2PA,
+  writeFileAtomic,
 } = require("../utils");
 
 // Patch browser APIs
@@ -139,7 +140,7 @@ async function runPixelInjection(mode, opts) {
       : "RedoSanPixelInjection";
     const result = core.algorithms[algoName](imageData, message, password, {});
     ctx.putImageData(result, 0, 0);
-    fs.writeFileSync(path.resolve(outputFile), canvas.toBuffer("image/png"));
+    writeFileAtomic(path.resolve(outputFile), canvas.toBuffer("image/png"), { force: opts.force === true });
     console.log(
       `Pixel injection (${algoName}): message embedded (${message.length} chars)`,
     );
@@ -184,7 +185,7 @@ async function runPixelInjection(mode, opts) {
         if (stats?.isDirectory()) {
           finalPath = path.join(finalPath, `extracted_${Date.now()}.txt`);
         }
-        fs.writeFileSync(finalPath, buf);
+        writeFileAtomic(finalPath, buf, { force: opts.force === true });
         console.log(`✓ Extracted (${result.length} chars): ${finalPath}`);
       } else {
         console.log(`✓ Extracted: ${result}`);

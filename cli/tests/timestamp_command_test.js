@@ -178,6 +178,46 @@ describe("OpenTimestamps CLI — create", () => {
       }
     }));
 
+  it("refuses to overwrite an existing proof unless force is explicit", async () =>
+    withTempDir(async (dir) => {
+      const filePath = path.join(dir, "existing.bin");
+      const outputPath = path.join(dir, "existing.bin.ots");
+      fs.writeFileSync(filePath, Buffer.from("timestamp me safely"));
+      fs.writeFileSync(outputPath, Buffer.from("preserve existing proof"));
+      const originalStamp = OpenTimestamps.stamp;
+      OpenTimestamps.stamp = async (detached) => {
+        detached.timestamp.attestations.push(
+          new OpenTimestamps.Notary.PendingAttestation(
+            "https://a.pool.opentimestamps.org",
+          ),
+        );
+      };
+      try {
+        const first = await quietly(() =>
+          runTimestamp("create", filePath, { output: outputPath }),
+        );
+        assert.equal(first.value.status, "error");
+        assert.equal(
+          fs.readFileSync(outputPath, "utf8"),
+          "preserve existing proof",
+        );
+        const second = await quietly(() =>
+          runTimestamp("create", filePath, {
+            output: outputPath,
+            force: true,
+          }),
+        );
+        assert.equal(second.value.status, "pending_calendar_attestation");
+        assert.notEqual(
+          fs.readFileSync(outputPath, "utf8"),
+          "preserve existing proof",
+        );
+        assert.ok(otsParse(fs.readFileSync(outputPath)).attestations.length > 0);
+      } finally {
+        OpenTimestamps.stamp = originalStamp;
+      }
+    }));
+
   it("does not write a pseudo-proof when no calendar returns an attestation", async () =>
     withTempDir(async (dir) => {
       const filePath = path.join(dir, "offline.bin");

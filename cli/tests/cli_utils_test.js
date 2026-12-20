@@ -901,6 +901,57 @@ describe("cli/utils — file I/O", () => {
   });
 });
 
+// ── Atomic output persistence ──
+describe("cli/utils — writeFileAtomic", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "redosan-atomic-"));
+
+  after(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("refuses to overwrite an existing destination by default", () => {
+    const outPath = path.join(tmpDir, "preserve.txt");
+    fs.writeFileSync(outPath, "original bytes");
+    assert.throws(
+      () => utils.writeFileAtomic(outPath, "replacement"),
+      { code: "EEXIST" },
+    );
+    assert.equal(fs.readFileSync(outPath, "utf8"), "original bytes");
+  });
+
+  it("atomically replaces an existing destination only with force", () => {
+    const outPath = path.join(tmpDir, "replace.txt");
+    fs.writeFileSync(outPath, "old");
+    assert.equal(
+      utils.writeFileAtomic(outPath, Buffer.from("new"), { force: true }),
+      outPath,
+    );
+    assert.equal(fs.readFileSync(outPath, "utf8"), "new");
+  });
+
+  it("preserves the original and cleans its temp file when writing fails", () => {
+    const outPath = path.join(tmpDir, "failure.txt");
+    fs.writeFileSync(outPath, "original");
+    const originalFsync = fs.fsyncSync;
+    try {
+      fs.fsyncSync = function () {
+        throw new Error("injected fsync failure");
+      };
+      assert.throws(
+        () => utils.writeFileAtomic(outPath, "partial replacement", { force: true }),
+        /injected fsync failure/,
+      );
+    } finally {
+      fs.fsyncSync = originalFsync;
+    }
+    assert.equal(fs.readFileSync(outPath, "utf8"), "original");
+    assert.deepEqual(
+      fs.readdirSync(tmpDir).filter((name) => name.endsWith(".tmp")),
+      [],
+    );
+  });
+});
+
 // ── outputResult ──
 describe("cli/utils — outputResult", () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "redosan-test-"));
@@ -929,6 +980,18 @@ describe("cli/utils — outputResult", () => {
     const outPath = path.join(tmpDir, "result.txt");
     utils.outputResult("file content", { output: outPath });
     assert.equal(fs.readFileSync(outPath, "utf-8"), "file content");
+  });
+
+  it("refuses to overwrite output unless force is explicitly set", () => {
+    const outPath = path.join(tmpDir, "overwrite.txt");
+    utils.outputResult("first", { output: outPath });
+    assert.throws(
+      () => utils.outputResult("second", { output: outPath }),
+      { code: "EEXIST" },
+    );
+    assert.equal(fs.readFileSync(outPath, "utf8"), "first");
+    utils.outputResult("third", { output: outPath, force: true });
+    assert.equal(fs.readFileSync(outPath, "utf8"), "third");
   });
 
   it("saves JSON-serialized content when output is object", () => {

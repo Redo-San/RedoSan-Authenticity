@@ -5,7 +5,12 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const https = require("node:https");
-const { readFileBytes, getFileInfo, fmtSize } = require("../utils");
+const {
+  readFileBytes,
+  getFileInfo,
+  fmtSize,
+  writeFileAtomic,
+} = require("../utils");
 const OpenTimestamps = require("../../vendor/opentimestamps.min.js");
 
 if (!OpenTimestamps.Utils) {
@@ -361,7 +366,7 @@ async function runCreate(filePath, opts) {
     ? path.resolve(opts.output)
     : absPath + ".ots";
 
-  fs.writeFileSync(outputPath, proofBytes);
+  writeFileAtomic(outputPath, proofBytes, { force: opts.force === true });
 
   const hasBitcoinAttestation =
     attestationState === "bitcoin_block_header_attestation";

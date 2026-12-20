@@ -298,14 +298,92 @@ function readPdfText(filePath) {
 }
 
 /**
- * Write a text string to a file
- * @param filePath
- * @param content
+ * Persist output through a same-directory temporary file. By default, the
+ * destination is created atomically and existing files are never replaced.
+ * With force:true, the completed temporary file atomically replaces it.
+ * @param {string} filePath
+ * @param {string|Buffer|Uint8Array} content
+ * @param {{force?: boolean}} [options]
+ * @returns {string} absolute output path
  */
-function writeFileText(filePath, content) {
+function writeFileAtomic(filePath, content, options) {
+  const opts = options || {};
   const absPath = path.resolve(filePath);
-  fs.writeFileSync(absPath, content, "utf-8");
-  return absPath;
+  const dir = path.dirname(absPath);
+  const base = path.basename(absPath);
+  const tempPath = path.join(
+    dir,
+    "." +
+      base +
+      "." +
+      process.pid +
+      "." +
+      crypto.randomBytes(8).toString("hex") +
+      ".tmp",
+  );
+  let fd = null;
+  let tempExists = false;
+  try {
+    fd = fs.openSync(tempPath, "wx", 0o600);
+    tempExists = true;
+    fs.writeFileSync(fd, content);
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = null;
+    if (opts.force === true) {
+      // Same-directory rename is atomic; failure leaves the prior file intact.
+      fs.renameSync(tempPath, absPath);
+      tempExists = false;
+    } else {
+      // Hard-link creation is atomic and fails with EEXIST without touching
+      // the existing destination. Both paths are on the same filesystem.
+      fs.linkSync(tempPath, absPath);
+      try {
+        fs.unlinkSync(tempPath);
+      } catch (_cleanupError) {
+        // The completed destination is valid; a stale temp file is harmless.
+      }
+      tempExists = false;
+    }
+    try {
+      const dirFd = fs.openSync(dir, "r");
+      try {
+        fs.fsyncSync(dirFd);
+      } finally {
+        fs.closeSync(dirFd);
+      }
+    } catch (_directorySyncError) {
+      // Directory fsync is not supported on every platform (notably Windows).
+    }
+    return absPath;
+  } catch (error) {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch (_closeError) {
+        // Preserve the original write/commit error.
+      }
+    }
+    if (tempExists) {
+      try {
+        fs.unlinkSync(tempPath);
+      } catch (_cleanupError) {
+        // Preserve the original write/commit error.
+      }
+    }
+    throw error;
+  }
+}
+
+/**
+ * Write a text string to a file
+ * @param {string} filePath
+ * @param {string} content
+ * @param {{force?: boolean}} [options]
+ * @returns {string}
+ */
+function writeFileText(filePath, content, options) {
+  return writeFileAtomic(filePath, content, options);
 }
 
 /**
@@ -374,14 +452,13 @@ function loadImageData(filePath) {
  * @param imageData
  * @param outputPath
  */
-function saveImageData(imageData, outputPath) {
+function saveImageData(imageData, outputPath, options) {
   const { createCanvas } = require("canvas");
   const c = createCanvas(imageData.width, imageData.height);
   const ctx = c.getContext("2d");
   ctx.putImageData(imageData, 0, 0);
   const buf = c.toBuffer("image/png");
-  fs.writeFileSync(outputPath, buf);
-  return outputPath;
+  return writeFileAtomic(outputPath, buf, options);
 }
 
 /**
@@ -400,15 +477,17 @@ function fmtSize(bytes) {
  * @param opts
  */
 function outputResult(text, opts) {
+  opts = opts || {};
   if (opts.json) {
     console.log(text);
   } else {
     console.log(text);
   }
   if (opts.output) {
-    fs.writeFileSync(
-      path.resolve(opts.output),
+    writeFileAtomic(
+      opts.output,
       typeof text === "string" ? text : JSON.stringify(text, null, 2),
+      { force: opts.force === true },
     );
     console.log(`\nResults saved to: ${opts.output}`);
   }
@@ -832,6 +911,7 @@ module.exports = {
   readFileText,
   readDocumentText,
   writeFileText,
+  writeFileAtomic,
   readFileArrayBuffer,
   getFileInfo,
   hashNode,

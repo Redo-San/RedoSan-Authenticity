@@ -9,6 +9,7 @@ const {
   getFileInfo,
   fmtSize,
   validateFile,
+  writeFileAtomic,
 } = require("../utils");
 
 // ── Embedded C2PA test credentials (from C2PA/c2pa.js) ──
@@ -281,7 +282,7 @@ async function doSign(absPath, opts) {
   } else {
     // For unsupported formats, just save the JSON manifest separately
     const jsonOut = output.replace(/\.\w+$/, "") + ".c2pa.json";
-    fs.writeFileSync(jsonOut, signedManifest);
+    writeFileAtomic(jsonOut, signedManifest, { force: opts.force === true });
     console.log(`C2PA manifest signed (not embedded — ${ext} not supported)`);
     console.log(`Manifest: ${jsonOut}`);
     console.log(`File: ${info.name}`);
@@ -290,7 +291,7 @@ async function doSign(absPath, opts) {
     return;
   }
 
-  fs.writeFileSync(output, outputData);
+  writeFileAtomic(output, outputData, { force: opts.force === true });
 
   console.log(`C2PA manifest embedded`);
   console.log(`File: ${output}`);
@@ -464,7 +465,7 @@ async function doRead(absPath, opts) {
     // The destination is the path the user passed to --output; treating it as
     // untrusted would make the flag unusable in a CLI that writes what it reads.
     // eslint-disable-next-line security/detect-non-literal-fs-filename
-    fs.writeFileSync(
+    writeFileAtomic(
       path.resolve(opts.output),
       JSON.stringify(
         {
@@ -481,6 +482,7 @@ async function doRead(absPath, opts) {
         null,
         2,
       ),
+      { force: opts.force === true },
     );
     console.log(`\nResults saved to: ${opts.output}`);
   }

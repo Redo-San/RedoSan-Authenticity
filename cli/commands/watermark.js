@@ -13,6 +13,7 @@ const {
   loadImageData,
   validateFile,
   stripC2PA,
+  writeFileAtomic,
 } = require("../utils");
 
 // ── Patch browser APIs for Node.js ──
@@ -451,7 +452,7 @@ async function doEmbed(
     const result = embedFn(imgData, message, password, {});
     ctx.putImageData(result, 0, 0);
     const outBuf = canvas.toBuffer("image/png");
-    fs.writeFileSync(path.resolve(outputFile), outBuf);
+    writeFileAtomic(path.resolve(outputFile), outBuf, { force: opts.force === true });
     console.log(`Advanced watermark embedded (${algoName})`);
     console.log(`Output: ${path.resolve(outputFile)}`);
   } else
@@ -582,7 +583,7 @@ async function doEmbed(
           );
           ctx.putImageData(result.imgData, 0, 0);
           const outBuf = canvas.toBuffer("image/png");
-          fs.writeFileSync(path.resolve(outputFile), outBuf);
+          writeFileAtomic(path.resolve(outputFile), outBuf, { force: opts.force === true });
           console.log(`Watermark embedded (${algoName})`);
           console.log(`Output: ${path.resolve(outputFile)}`);
         }
@@ -596,7 +597,7 @@ async function doEmbed(
    */
   function saveEmbed(outPath, bitsCount) {
     const outBuf = canvas.toBuffer("image/png");
-    fs.writeFileSync(outPath, outBuf);
+    writeFileAtomic(outPath, outBuf, { force: opts.force === true });
     console.log(`Watermark embedded (${algoName})`);
     console.log(`Output: ${outPath}`);
     console.log(`Payload: ${bitsCount} bits`);
@@ -654,7 +655,7 @@ async function doExtract(
       const bits = globalThis.wm1_extract(imgData);
       const data = extractPayload(bits, key);
       if (data) {
-        writeExtracted(data, outputFile, algoName);
+        writeExtracted(data, outputFile, algoName, opts);
       } else {
         console.log(
           "No watermark found. Try a different algorithm or password.",
@@ -665,7 +666,7 @@ async function doExtract(
       const bits = globalThis.extractFromDCT(ycbcr.Y, w, h, 100_000);
       const data = extractPayload(bits, key);
       if (data) {
-        writeExtracted(data, outputFile, algoName);
+        writeExtracted(data, outputFile, algoName, opts);
       } else {
         console.log(
           "No watermark found. Try a different algorithm or password.",
@@ -693,7 +694,7 @@ async function doExtract(
           : watermarkCore.blind_decoding(imgData, algoName, password);
       if (result && result !== "No readable message found") {
         const buf = Buffer.from(result, "utf-8");
-        writeExtracted(buf, outputFile, algoName);
+        writeExtracted(buf, outputFile, algoName, opts);
       } else {
         console.log("No watermark found with this algorithm.");
       }
@@ -718,7 +719,7 @@ async function doExtract(
       }
       const data = extractPayload(bits, key);
       if (data) {
-        writeExtracted(data, outputFile, algoName);
+        writeExtracted(data, outputFile, algoName, opts);
       } else {
         console.log(
           "No watermark found. Try a different algorithm or password.",
@@ -801,7 +802,7 @@ async function doExtract(
 
         const data = extractPayload(b, key);
         if (data) {
-          writeExtracted(data, outputFile, algoName);
+          writeExtracted(data, outputFile, algoName, opts);
         } else {
           console.log("Wrong password or no watermark.");
         }
@@ -817,9 +818,11 @@ async function doExtract(
  * @param algoName
  * @param _algoName
  */
-function writeExtracted(data, outputFile, _algoName) {
+function writeExtracted(data, outputFile, _algoName, opts) {
   if (outputFile) {
-    fs.writeFileSync(path.resolve(outputFile), data);
+    writeFileAtomic(path.resolve(outputFile), data, {
+      force: !!(opts && opts.force),
+    });
     console.log(
       `Extracted data (${data.length} bytes) saved to: ${path.resolve(
         outputFile,

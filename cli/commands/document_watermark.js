@@ -581,7 +581,7 @@ async function runDocumentWatermark(action, opts) {
     var outPath = opts.output
       ? path.resolve(opts.output)
       : inputPath + ".watermarked.txt";
-    writeFileText(outPath, watermarked);
+    writeFileText(outPath, watermarked, opts);
     console.log("Watermarked text saved to: " + outPath);
   } else {
     var msg =
@@ -590,7 +590,7 @@ async function runDocumentWatermark(action, opts) {
         : extract(text, opts.algo || "1", opts.password || "");
     if (msg) {
       if (opts.output) {
-        writeFileText(path.resolve(opts.output), msg);
+        writeFileText(path.resolve(opts.output), msg, opts);
         console.log("Extracted message saved to: " + path.resolve(opts.output));
       } else {
         console.log("\nExtracted message:\n" + msg);

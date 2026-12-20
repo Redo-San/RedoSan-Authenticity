@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const crypto = require("node:crypto");
 const PDFDocument = require("pdfkit");
 const QRCode = require("qrcode");
+const { writeFileAtomic } = require("../utils");
 const JSZip = require("jszip");
 
 /**
@@ -54,7 +55,7 @@ async function runCertificate(filePath, opts) {
     }
   }
 
-  fs.writeFileSync(outPath, output);
+  writeFileAtomic(outPath, output, { force: opts.force === true });
   console.log(`Digital Passport generated: ${outPath}`);
 }
 

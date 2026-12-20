@@ -1804,7 +1804,14 @@ describe("FaceRegistry — exportBackup", () => {
     const env = await pbkdf2Envelope("pw", { label: "Legacy", descriptor: [4] });
     delete env.kdf;
     assert.equal(
-      await reg.importBackup(makeBackup([{ encrypted: env }]), "pw"),
+      await reg.importBackup(
+        {
+          type: "redoSan.faceRegistryBackup",
+          version: 1,
+          entries: [{ encrypted: env }],
+        },
+        "pw",
+      ),
       1,
     );
     assert.equal(await reg.isLocked(), true);
