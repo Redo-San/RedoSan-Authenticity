@@ -527,3 +527,10 @@ Before ending or pausing any session:
 - The reported Markdownlint failures were observed on earlier workflow commits. The current audit documents are normalized for blank-line runs and bare URLs; run Markdownlint on the new batch head before claiming a pass.
 - The earlier ESLint-review and PR-size-label jobs also failed on GitHub REST HTTP 503 responses. The PR-size-label workflow already has bounded retries for 429/5xx responses; the reviewdog ESLint step now retries once after a transient action failure while preserving a final failure if the retry also fails.
 - Validation status: this batch is staged in Git object blobs but not yet committed. No test or lint result is claimed until a single coherent commit is created and its Actions jobs finish. No changes to `main`; PR #674 remains Draft.
+
+### 2026-12-20 — Follow-up ESLint corrections from the first verification run
+
+- The first post-remediation ESLint Review run reported two blocking errors: a negated-condition rule on the browser OpenTimestamps global lookup and a temporary spread over the pixel-algorithm Map iterator.
+- Replaced the browser lookup with the explicit `globalThis.OpenTimestamps || null` access, added return descriptions to the affected OpenTimestamps JSDoc, and explicitly exposed the UI handlers on `globalThis.window` so their HTML event-handler use is visible to static analysis.
+- Replaced the temporary iterator spread with `Object.keys(core.algorithms)`, removed unused pixel-injection imports/metadata, and routed extracted output paths through the shared path resolver.
+- First-run validation: CodeQL, Semgrep, JavaScript syntax, Prettier, Markdownlint, Spell Check, PR title, branch name, and PR-size-label checks passed. ESLint Review failed on the two errors above and is being rerun; CLI suite and the remaining asynchronous checks were still in progress at the time of this entry.

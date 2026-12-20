@@ -3,14 +3,13 @@
 
 const { createCanvas, loadImage, ImageData } = require("canvas");
 const path = require("node:path");
-const crypto = require("node:crypto");
 const fs = require("node:fs");
 const {
   readFileBytes,
-  getFileInfo,
   validateFile,
   stripC2PA,
   writeFileAtomic,
+  resolveOutputPath,
 } = require("../utils");
 
 // Patch browser APIs
@@ -72,9 +71,10 @@ try {
 } catch {}
 
 /**
- *
- * @param mode
- * @param opts
+ * Execute a pixel-watermark embed or extract operation.
+ * @param {string} mode - Requested operation, either embed or extract.
+ * @param {object} opts - Validated CLI options for image, algorithm, and output.
+ * @returns {Promise<void>} Resolves after the selected operation completes.
  */
 async function runPixelInjection(mode, opts) {
   if (!core) {
@@ -107,7 +107,6 @@ async function runPixelInjection(mode, opts) {
       process.exit(1);
     }
   }
-  const info = getFileInfo(imageFile);
   const algoName = (opts.algo || "dct").toLowerCase();
   const password = opts.password || "";
 
@@ -115,7 +114,7 @@ async function runPixelInjection(mode, opts) {
   const embedAlgorithm = embedAlgorithms.get(algoName);
   if (typeof embedAlgorithm !== "function") {
     console.error(`Unknown algorithm: ${algoName}`);
-    console.error("Available: " + [...embedAlgorithms.keys()].join(", "));
+    console.error("Available: " + Object.keys(core.algorithms || {}).join(", "));
     process.exit(1);
   }
 
@@ -183,11 +182,10 @@ async function runPixelInjection(mode, opts) {
     if (result && result !== "No readable message found") {
       const buf = Buffer.from(result, "utf-8");
       if (outputFile) {
-        let finalPath = path.resolve(outputFile);
-        const stats = fs.existsSync(finalPath) ? fs.statSync(finalPath) : null;
-        if (stats?.isDirectory()) {
-          finalPath = path.join(finalPath, `extracted_${Date.now()}.txt`);
-        }
+        const finalPath = await resolveOutputPath(
+          outputFile,
+          `extracted_${Date.now()}.txt`,
+        );
         writeFileAtomic(finalPath, buf, { force: opts.force === true });
         console.log(`✓ Extracted (${result.length} chars): ${finalPath}`);
       } else {

@@ -23,8 +23,7 @@
  * @throws {Error} If the client or Web Crypto secure-random API is unavailable.
  */
 function getOtsClient() {
-  var client =
-    typeof OpenTimestamps !== "undefined" ? OpenTimestamps : null;
+  var client = globalThis.OpenTimestamps || null;
   if (
     client &&
     client.DetachedTimestampFile &&
@@ -121,7 +120,7 @@ function otsAttestationState(attestations, client) {
 /**
  * Deserialize and validate the complete OTS serialization.
  * @param {Uint8Array|ArrayBuffer|number[]} bytes - Serialized OpenTimestamps proof.
- * @returns {{hash: Uint8Array, tag: number, detached: object, attestations: Array<object>}}
+ * @returns {{hash: Uint8Array, tag: number, detached: object, attestations: Array<object>}} Parsed proof and commitment digest. Parsed proof and commitment digest.
  */
 function otsParse(bytes) {
   var client = getOtsClient();
@@ -141,7 +140,7 @@ function otsParse(bytes) {
 /**
  * Upgrade a proof through the calendar URI(s) embedded in its attestations.
  * @param {Uint8Array|ArrayBuffer|number[]} bytes - Existing serialized proof.
- * @returns {Promise<{otsBytes: Uint8Array, changed: boolean, attestations: Array<object>, status: string}>}
+ * @returns {Promise<{otsBytes: Uint8Array, changed: boolean, attestations: Array<object>, status: string}>} Serialized upgraded proof and resulting attestation state. Serialized upgraded proof and resulting attestation state.
  */
 async function upgradeOts(bytes) {
   var client = getOtsClient();
@@ -189,7 +188,7 @@ function otsAttestationEntries(detached) {
  * Verify each Bitcoin attestation against its own timestamp-tree message.
  * @param {object} detached - Parsed detached timestamp file.
  * @param {object} client - Bundled OpenTimestamps client.
- * @returns {Promise<{bitcoin?: {timestamp: number, attestedTime: number, height: number}}>}
+ * @returns {Promise<{bitcoin?: {timestamp: number, attestedTime: number, height: number}}>} Verified Bitcoin block evidence, or an empty result.
  */
 async function verifyOtsAttestationEntries(detached, client) {
   var notary = client.Notary;
@@ -388,7 +387,7 @@ function getOtsUpgradeCommand(fileName) {
 /**
  * Creates a standard OpenTimestamps proof using the bundled protocol client.
  * @param {{arrayBuffer: function(): Promise<ArrayBuffer>, name?: string}} file - Browser file-like input.
- * @returns {Promise<{otsBytes: Uint8Array, hex: string, hasBitcoinAttestation: boolean, pending: boolean, status: string}>}
+ * @returns {Promise<{otsBytes: Uint8Array, hex: string, hasBitcoinAttestation: boolean, pending: boolean, status: string}>} Created proof and its attestation state.
  */
 async function otsCreateForFile(file) {
   var client = getOtsClient();
@@ -440,7 +439,7 @@ async function otsCreateForFile(file) {
 /* c8 ignore start */
 /**
  * Handle browser proof creation and present Pending versus Bitcoin-attested status.
- * @returns {Promise<void>}
+ * @returns {Promise<void>} Resolves after proof creation status and download controls are updated.
  */
 async function handleOtsCreate() {
   var btn = document.querySelector("#ts-create-btn");
@@ -517,15 +516,16 @@ async function handleOtsCreate() {
   btn.disabled = false;
   spinner("ts-spinner", false);
 }
+if (globalThis.window) {
+  globalThis.window.handleOtsCreate = handleOtsCreate;
+  globalThis.window.handleOtsVerify = handleOtsVerify;
+}
 /* c8 ignore stop */
 
 /* c8 ignore start */
 /**
- *
- */
-/**
  * Handle browser proof verification and display the exact verification state.
- * @returns {Promise<void>}
+ * @returns {Promise<void>} Resolves after verification status is displayed.
  */
 async function handleOtsVerify() {
   var btn = document.querySelector("#ts-verify-btn");
