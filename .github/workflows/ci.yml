@@ -103,6 +103,10 @@ jobs:
       - name: Create Python virtual environment
         run: python3 -m venv "$RUNNER_TEMP/ots-venv"
       - name: Install official OpenTimestamps Python 0.5.0
-        run: $RUNNER_TEMP/ots-venv/bin/python -m pip install --disable-pip-version-check --no-cache-dir "opentimestamps==0.5.0"
+        run: >-
+          "$RUNNER_TEMP/ots-venv/bin/python" -m pip install
+          --disable-pip-version-check --no-cache-dir "opentimestamps==0.5.0"
       - name: Verify JavaScript proofs with the official Python client library
-        run: $RUNNER_TEMP/ots-venv/bin/python cli/tests/ots_python_interop_test.py "$RUNNER_TEMP/ots-interop"
+        run: >-
+          "$RUNNER_TEMP/ots-venv/bin/python"
+          cli/tests/ots_python_interop_test.py "$RUNNER_TEMP/ots-interop"

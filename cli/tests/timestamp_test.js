@@ -308,23 +308,13 @@ describe("Timestamp — proof creation and upgrade", () => {
     const websiteLine = instructions
       .split("\n")
       .find((line) => line.includes("Go to "));
-    const websiteMatch = websiteLine && websiteLine.match(/https:\/\/[^\s]+/);
-    assert.ok(websiteMatch, "instructions must include a website URL");
-    const websiteUrl = new URL(websiteMatch[0]);
-    assert.equal(websiteUrl.protocol, "https:");
-    assert.equal(websiteUrl.hostname, "opentimestamps.org");
-    assert.equal(websiteUrl.username, "");
-    assert.equal(websiteUrl.password, "");
-    assert.equal(websiteUrl.port, "");
+    assert.equal(
+      websiteLine,
+      "#   " + __("ts.option1_step1", "1. Go to https://opentimestamps.org"),
+      "instructions must contain only the canonical OpenTimestamps website URL",
+    );
     assert.ok(instructions.includes('ots upgrade "song.mp3.ots"'));
     assert.ok(!instructions.includes("Invoke-WebRequest"));
-    for (const hostileUrl of [
-      "https://opentimestamps.org.attacker.example/",
-      "https://attacker.example/opentimestamps.org",
-      "https://evil-opentimestamps.org/",
-    ]) {
-      assert.notEqual(new URL(hostileUrl).hostname, "opentimestamps.org");
-    }
   });
 });
 

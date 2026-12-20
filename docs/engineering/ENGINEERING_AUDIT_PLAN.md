@@ -568,7 +568,6 @@ Before ending or pausing any session:
 - Replaced the CLI block-hash string inequality with `crypto.timingSafeEqual` over the two already validated 32-byte hexadecimal hashes. The compared values are public block identifiers; the change also makes the comparison semantics explicit and removes the Reviewdog timing-attack diagnostic.
 - Validation for this follow-up: NOT RUN yet. A single consolidated commit will be created; fresh GitHub Actions results are required before marking these review threads closed or claiming the follow-up is green.
 
-
 ### 2026-12-20 — OpenTimestamps parser hardening against current upstream baseline
 
 - Reviewed the official JavaScript client source and release state: upstream JavaScript 0.4.9 has not had a repository commit since 2022-03-30. The official Python client/library released 0.8.0/0.5.0 on 2026-10-27 with security and malformed-proof handling fixes.
@@ -580,4 +579,6 @@ Before ending or pausing any session:
 
 - Added a dedicated CI interoperability job using the official `opentimestamps 0.5.0` Python library. It generates a JavaScript proof with Calendar + Bitcoin attestations on the same message, verifies it against a synthetic 80-byte header, and confirms the Python parser rejects a duplicate-operation fork. The job's first result is pending.
 - Extended malformed-proof tests to cover safe-integer overflow and excessive timestamp-tree depth. The Python interoperability job now installs the official package into an isolated virtual environment to avoid PEP 668/system-Python conflicts.
-- Fixed a YAML scalar quoting error in the new Python interoperability workflow command. The first push-triggered CI workflow had no jobs and failed before execution; the corrected command is unquoted at the YAML scalar level, and a fresh PR run is required.
+- Reworked both Python interoperability shell commands as YAML folded block scalars. This avoids ambiguous embedded quoting and allows actionlint to parse the workflow reliably.
+- Removed the duplicate blank line reported by Markdownlint (MD012) in this audit plan.
+- Replaced the URL-substring extraction in the upgrade-instructions test with an exact expected-line assertion. Since the product emits a fixed official URL, comparing the complete generated line is stricter than extracting and partially sanitizing a URL; lookalike-host test cases were removed because they only tested the platform URL parser, not this implementation.
