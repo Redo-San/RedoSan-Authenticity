@@ -46,6 +46,43 @@ function makeProof(fileBytes, kind) {
   return new Uint8Array(detached.serializeToBytes());
 }
 
+function makeBitcoinHeader(merkleRoot, timestamp) {
+  const header = Buffer.alloc(80);
+  header.writeInt32LE(4, 0);
+  merkleRoot.copy(header, 36);
+  header.writeUInt32LE(timestamp, 68);
+  header.writeUInt32LE(0x1d00ffff, 72);
+  header.writeUInt32LE(0x10203040, 76);
+  return header;
+}
+
+function bitcoinBlockHash(header) {
+  const crypto = require("node:crypto");
+  const first = crypto.createHash("sha256").update(header).digest();
+  return crypto
+    .createHash("sha256")
+    .update(first)
+    .digest()
+    .reverse()
+    .toString("hex");
+}
+
+async function withEsploraResponses(responses, callback) {
+  const originalFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url: String(url), options });
+    const body = responses.shift();
+    if (body === undefined) throw new Error("Unexpected Esplora request");
+    return new Response(body, { status: 200 });
+  };
+  try {
+    return await callback(requests);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
 describe("Timestamp — OpenTimestamps protocol parsing", () => {
   it("parses a valid pending proof using the bundled protocol client", () => {
     const bytes = new TextEncoder().encode("browser pending proof");
@@ -211,35 +248,47 @@ describe("Timestamp — attestation verification", () => {
     }
   });
 
-  it("returns verified only when the client validates a Bitcoin attestation", async () => {
+  it("returns verified only after a hash-checked Bitcoin block header", async () => {
     const client = globalThis.OpenTimestamps;
     const originalUpgrade = client.upgrade;
-    const originalVerifyAttestation = client.verifyAttestation;
     let upgradeCalls = 0;
     client.upgrade = async () => {
       upgradeCalls++;
       return false;
     };
-    client.verifyAttestation = async (attestation, msg, options) => {
-      assert.equal(options.ignoreBitcoinNode, true);
-      assert.equal(options.url, "https://blockstream.info/api");
-      assert.equal(options.timeout, 15000);
-      return {
-        chain: "bitcoin",
-        height: 840000,
-        attestedTime: 1710000000,
-      };
-    };
     try {
       const bytes = new TextEncoder().encode("bitcoin verify fixture");
-      const result = await otsVerifyForFile(bytes, makeProof(bytes, "bitcoin"));
-      assert.equal(result.status, "verified_blockchain_attestation");
-      assert.equal(result.bitcoin.height, 840000);
-      assert.equal(result.bitcoin.timestamp, 1710000000);
-      assert.equal(upgradeCalls, 0);
+      const digest = require("node:crypto")
+        .createHash("sha256")
+        .update(bytes)
+        .digest();
+      const header = makeBitcoinHeader(digest, 1710000000);
+      const blockHash = bitcoinBlockHash(header);
+      await withEsploraResponses(
+        [blockHash, header.toString("hex")],
+        async (requests) => {
+          const result = await otsVerifyForFile(
+            bytes,
+            makeProof(bytes, "bitcoin"),
+          );
+          assert.equal(result.status, "verified_blockchain_attestation");
+          assert.equal(result.bitcoin.height, 840000);
+          assert.equal(result.bitcoin.timestamp, 1710000000);
+          assert.equal(upgradeCalls, 0);
+          assert.equal(
+            requests[0].url,
+            "https://blockstream.info/api/block-height/840000",
+          );
+          assert.equal(
+            requests[1].url,
+            "https://blockstream.info/api/block/" + blockHash + "/header",
+          );
+          assert.equal(requests[0].options.redirect, "error");
+          assert.equal(requests[1].options.redirect, "error");
+        },
+      );
     } finally {
       client.upgrade = originalUpgrade;
-      client.verifyAttestation = originalVerifyAttestation;
     }
   });
 
@@ -248,57 +297,123 @@ describe("Timestamp — attestation verification", () => {
     async () => {
       const client = globalThis.OpenTimestamps;
       const originalUpgrade = client.upgrade;
-      const originalVerifyAttestation = client.verifyAttestation;
       let upgradeCalls = 0;
-      const verifiedMessages = [];
       client.upgrade = async () => {
         upgradeCalls++;
         return false;
       };
-      client.verifyAttestation = async (attestation, msg, options) => {
-        assert.equal(options.ignoreBitcoinNode, true);
-        assert.equal(options.url, "https://blockstream.info/api");
-        verifiedMessages.push({ attestation: attestation, msg: msg });
-        return {
-          chain: "bitcoin",
-          height: 840000,
-          attestedTime: 1710000000,
-        };
-      };
       try {
         const bytes = new TextEncoder().encode("co-located browser attestations");
-        const result = await otsVerifyForFile(bytes, makeProof(bytes, "both"));
-        assert.equal(result.status, "verified_blockchain_attestation");
-        assert.equal(upgradeCalls, 0);
-        assert.equal(verifiedMessages.length, 1);
-        assert.ok(
-          verifiedMessages[0].attestation instanceof
-            client.Notary.BitcoinBlockHeaderAttestation,
+        const digest = require("node:crypto")
+          .createHash("sha256")
+          .update(bytes)
+          .digest();
+        const header = makeBitcoinHeader(digest, 1710000000);
+        const blockHash = bitcoinBlockHash(header);
+        await withEsploraResponses(
+          [blockHash, header.toString("hex")],
+          async (requests) => {
+            const result = await otsVerifyForFile(
+              bytes,
+              makeProof(bytes, "both"),
+            );
+            assert.equal(result.status, "verified_blockchain_attestation");
+            assert.equal(upgradeCalls, 0);
+            assert.equal(requests.length, 2);
+            assert.equal(
+              requests[1].url,
+              "https://blockstream.info/api/block/" + blockHash + "/header",
+            );
+          },
         );
-        assert.equal(verifiedMessages[0].msg.length, 32);
       } finally {
         client.upgrade = originalUpgrade;
-        client.verifyAttestation = originalVerifyAttestation;
       }
     },
   );
 
-  it("reports a hash mismatch without invoking attestation verification", async () => {
+  it("rejects a hash-valid block header with the wrong Merkle root", async () => {
     const client = globalThis.OpenTimestamps;
-    const originalVerifyAttestation = client.verifyAttestation;
-    let called = false;
-    client.verifyAttestation = async () => {
-      called = true;
-      return {};
-    };
+    const originalUpgrade = client.upgrade;
+    client.upgrade = async () => false;
     try {
-      const bytes = new TextEncoder().encode("actual file");
-      const proof = makeProof(new TextEncoder().encode("different file"), "pending");
-      const result = await otsVerifyForFile(bytes, proof);
-      assert.equal(result.status, "hash_mismatch");
-      assert.equal(called, false);
+      const bytes = new TextEncoder().encode("wrong merkle root fixture");
+      const digest = require("node:crypto")
+        .createHash("sha256")
+        .update(bytes)
+        .digest();
+      const unrelatedMerkleRoot = Buffer.alloc(32, 0xa5);
+      const header = makeBitcoinHeader(unrelatedMerkleRoot, 1710000000);
+      const blockHash = bitcoinBlockHash(header);
+      await withEsploraResponses(
+        [blockHash, header.toString("hex")],
+        async () => {
+          const result = await otsVerifyForFile(
+            bytes,
+            makeProof(bytes, "bitcoin"),
+          );
+          assert.equal(result.status, "verification_unavailable");
+          assert.match(result.error, /Digest does not match merkleroot/);
+        },
+      );
     } finally {
-      client.verifyAttestation = originalVerifyAttestation;
+      client.upgrade = originalUpgrade;
     }
+  });
+
+  it("rejects a Bitcoin header whose raw bytes do not match the indexed block hash", async () => {
+    const client = globalThis.OpenTimestamps;
+    const originalUpgrade = client.upgrade;
+    client.upgrade = async () => false;
+    try {
+      const bytes = new TextEncoder().encode("tampered raw header fixture");
+      const digest = require("node:crypto")
+        .createHash("sha256")
+        .update(bytes)
+        .digest();
+      const validHeader = makeBitcoinHeader(digest, 1710000000);
+      const alteredHeader = Buffer.from(validHeader);
+      alteredHeader[4] ^= 0x01;
+      const blockHash = bitcoinBlockHash(validHeader);
+      await withEsploraResponses(
+        [blockHash, alteredHeader.toString("hex")],
+        async () => {
+          const result = await otsVerifyForFile(
+            bytes,
+            makeProof(bytes, "bitcoin"),
+          );
+          assert.equal(result.status, "verification_unavailable");
+          assert.match(
+            result.error,
+            /Bitcoin block header hash does not match the indexed block hash/,
+          );
+        },
+      );
+    } finally {
+      client.upgrade = originalUpgrade;
+    }
+  });
+
+  it("reports a hash mismatch without making any Esplora request", async () => {
+    let called = false;
+    await withEsploraResponses([], async () => {
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = async () => {
+        called = true;
+        throw new Error("unexpected network request");
+      };
+      try {
+        const bytes = new TextEncoder().encode("actual file");
+        const proof = makeProof(
+          new TextEncoder().encode("different file"),
+          "pending",
+        );
+        const result = await otsVerifyForFile(bytes, proof);
+        assert.equal(result.status, "hash_mismatch");
+        assert.equal(called, false);
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    });
   });
 });

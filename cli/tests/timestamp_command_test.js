@@ -391,6 +391,57 @@ describe("OpenTimestamps CLI — upgrade", () => {
 });
 
 
+function makeBitcoinHeader(merkleRoot, timestamp) {
+  const header = Buffer.alloc(80);
+  header.writeInt32LE(4, 0);
+  merkleRoot.copy(header, 36);
+  header.writeUInt32LE(timestamp, 68);
+  header.writeUInt32LE(0x1d00ffff, 72);
+  header.writeUInt32LE(0x10203040, 76);
+  return header;
+}
+
+function bitcoinBlockHash(header) {
+  const first = crypto.createHash("sha256").update(header).digest();
+  return crypto
+    .createHash("sha256")
+    .update(first)
+    .digest()
+    .reverse()
+    .toString("hex");
+}
+
+async function withHttpsResponses(responses, callback) {
+  const https = require("node:https");
+  const EventEmitter = require("node:events");
+  const requested = [];
+  const originalRequest = https.request;
+  https.request = (url, options, responseCallback) => {
+    requested.push(url.href);
+    const req = new EventEmitter();
+    req.write = () => {};
+    req.end = () => {
+      const res = new EventEmitter();
+      res.statusCode = 200;
+      res.headers = {};
+      responseCallback(res);
+      process.nextTick(() => {
+        res.emit("data", responses.shift());
+        res.emit("end");
+      });
+    };
+    req.destroy = (error) => {
+      if (error) process.nextTick(() => req.emit("error", error));
+    };
+    return req;
+  };
+  try {
+    return await callback(requested);
+  } finally {
+    https.request = originalRequest;
+  }
+}
+
 describe("OpenTimestamps CLI — native HTTPS adapters", () => {
   it("uses native HTTPS to deserialize a calendar submit response", async () => {
     const https = require("node:https");
@@ -441,43 +492,17 @@ describe("OpenTimestamps CLI — native HTTPS adapters", () => {
     }
   });
 
-  it("verifies a Bitcoin attestation against the Esplora merkle root and time", async () => {
-    const https = require("node:https");
-    const EventEmitter = require("node:events");
-    const digest = Buffer.alloc(32, 0x42);
-    const merkleRoot = Buffer.from(digest).reverse().toString("hex");
-    const blockHash = "ab".repeat(32);
+  it("verifies a Bitcoin attestation against a hash-checked raw 80-byte header", async () => {
+    const digest = Buffer.from(
+      Array.from({ length: 32 }, (_, index) => (index * 7 + 3) & 0xff),
+    );
+    const header = makeBitcoinHeader(digest, 1710000000);
+    const blockHash = bitcoinBlockHash(header);
     const responses = [
       Buffer.from(blockHash),
-      Buffer.from(JSON.stringify({
-        id: blockHash,
-        height: 840000,
-        merkle_root: merkleRoot,
-        timestamp: 1710000000,
-      })),
+      Buffer.from(header.toString("hex")),
     ];
-    const requested = [];
-    const originalRequest = https.request;
-    https.request = (url, options, callback) => {
-      requested.push(url.href);
-      const req = new EventEmitter();
-      req.write = () => {};
-      req.end = () => {
-        const res = new EventEmitter();
-        res.statusCode = 200;
-        res.headers = {};
-        callback(res);
-        process.nextTick(() => {
-          res.emit("data", responses.shift());
-          res.emit("end");
-        });
-      };
-      req.destroy = (error) => {
-        if (error) process.nextTick(() => req.emit("error", error));
-      };
-      return req;
-    };
-    try {
+    await withHttpsResponses(responses, async (requested) => {
       const attestation =
         new OpenTimestamps.Notary.BitcoinBlockHeaderAttestation(840000);
       const result = await OpenTimestamps.verifyAttestation(
@@ -488,10 +513,63 @@ describe("OpenTimestamps CLI — native HTTPS adapters", () => {
       assert.equal(result.chain, "bitcoin");
       assert.equal(result.height, 840000);
       assert.equal(result.attestedTime, 1710000000);
-      assert.ok(requested[0].endsWith("/api/block-height/840000"));
-      assert.ok(requested[1].includes("/api/block/" + blockHash));
-    } finally {
-      https.request = originalRequest;
-    }
+      assert.equal(
+        requested[0],
+        "https://blockstream.info/api/block-height/840000",
+      );
+      assert.equal(
+        requested[1],
+        "https://blockstream.info/api/block/" + blockHash + "/header",
+      );
+    });
+  });
+
+  it("rejects a block header whose Merkle root does not match the attested message", async () => {
+    const digest = Buffer.from(
+      Array.from({ length: 32 }, (_, index) => (index * 13 + 5) & 0xff),
+    );
+    const unrelatedMerkleRoot = Buffer.alloc(32, 0xa5);
+    const header = makeBitcoinHeader(unrelatedMerkleRoot, 1710000000);
+    const blockHash = bitcoinBlockHash(header);
+    await withHttpsResponses(
+      [Buffer.from(blockHash), Buffer.from(header.toString("hex"))],
+      async () => {
+        const attestation =
+          new OpenTimestamps.Notary.BitcoinBlockHeaderAttestation(840000);
+        await assert.rejects(
+          OpenTimestamps.verifyAttestation(
+            attestation,
+            Array.from(digest),
+            { timeout: 100 },
+          ),
+          /Digest does not match merkleroot/,
+        );
+      },
+    );
+  });
+
+  it("rejects a raw block header that does not hash to the indexed block ID", async () => {
+    const digest = Buffer.from(
+      Array.from({ length: 32 }, (_, index) => (index * 11 + 9) & 0xff),
+    );
+    const indexedHeader = makeBitcoinHeader(digest, 1710000000);
+    const alteredHeader = Buffer.from(indexedHeader);
+    alteredHeader[4] ^= 0x01;
+    const blockHash = bitcoinBlockHash(indexedHeader);
+    await withHttpsResponses(
+      [Buffer.from(blockHash), Buffer.from(alteredHeader.toString("hex"))],
+      async () => {
+        const attestation =
+          new OpenTimestamps.Notary.BitcoinBlockHeaderAttestation(840000);
+        await assert.rejects(
+          OpenTimestamps.verifyAttestation(
+            attestation,
+            Array.from(digest),
+            { timeout: 100 },
+          ),
+          /Bitcoin block header hash does not match the indexed block hash/,
+        );
+      },
+    );
   });
 });

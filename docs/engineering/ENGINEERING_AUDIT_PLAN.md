@@ -544,3 +544,13 @@ Before ending or pausing any session:
 ### 2026-12-20 — Converter input-path reviewdog correction
 
 - The unresolved converter review thread pointed to a remaining `fs.existsSync(absPath)` check on a caller-supplied input path. Replaced it with asynchronous `fs.promises.access`, preserving the existing ENOENT user-facing error and propagating other filesystem failures. The filesystem mock in the converter command tests already models the promise-based access contract.
+
+### 2026-12-20 — Hash-check the raw Bitcoin block header
+
+- Replace trust in Esplora JSON `merkle_root`/`timestamp` fields with the documented raw `GET /block/:hash/header` endpoint.
+- Verify the 80-byte serialized header by computing SHA-256d and comparing its display-order hash with the block ID returned by the active-chain height index.
+- Extract the 32-byte internal-order Merkle root and little-endian timestamp directly from the checked header; pass the exact timestamp-tree node message (without byte-order conversion) to `BitcoinBlockHeaderAttestation.verifyAgainstBlockheader()`.
+- Apply the same verification contract in CLI and browser; keep the residual trust boundary explicit because Esplora supplies the height-to-active-chain index and this is not full-node consensus validation.
+- Regression tests use non-palindromic digest bytes to exercise endianness and reject a raw header whose hash does not match the indexed block ID. Actions and independent Python-client interoperability are PENDING for this batch.
+
+- Raw-header follow-up detail: the CLI and browser also reject a cryptographically valid header whose embedded Merkle root does not equal the exact OTS timestamp-tree message. The test fixtures use non-repeating digest bytes so endian regressions cannot pass accidentally.

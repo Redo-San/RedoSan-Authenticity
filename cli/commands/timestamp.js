@@ -27,7 +27,6 @@ OpenTimestamps.Utils.randString = (length) =>
 
 const VERIFY_TIMEOUT_MS = 15_000;
 const MAX_OTS_RESPONSE_BYTES = 10_000;
-const MAX_EXPLORER_RESPONSE_BYTES = 32_768;
 
 /**
  * Perform a bounded HTTPS request with same-origin-only redirect handling.
@@ -176,6 +175,11 @@ OpenTimestamps.verifyAttestation = function (attestation, msg, options) {
   if (!(attestation instanceof notary.BitcoinBlockHeaderAttestation)) {
     return Promise.reject(new Error("Unsupported OpenTimestamps attestation"));
   }
+  if (!Number.isSafeInteger(attestation.height) || attestation.height < 0) {
+    return Promise.reject(
+      new Error("Bitcoin attestation has an invalid block height"),
+    );
+  }
 
   const base = new URL(
     (opts.esplora && opts.esplora.url) || "https://blockstream.info/api",
@@ -194,33 +198,49 @@ OpenTimestamps.verifyAttestation = function (attestation, msg, options) {
     4096,
   )
     .then((body) => {
-      const hash = body.toString("utf8").trim();
-      if (!/^[0-9a-f]{64}$/i.test(hash)) {
+      const hash = body.toString("utf8").trim().toLowerCase();
+      if (!/^[0-9a-f]{64}$/.test(hash)) {
         throw new Error("Esplora returned an invalid block hash");
       }
       return requestHttps(
-        apiBase + "/block/" + hash,
+        apiBase + "/block/" + hash + "/header",
         "GET",
         null,
-        { Accept: "application/json" },
+        { Accept: "text/plain" },
         timeout,
-        MAX_EXPLORER_RESPONSE_BYTES,
-      ).then((blockBytes) => ({ hash, blockBytes }));
+        4096,
+      ).then((headerBytes) => ({ hash, headerBytes }));
     })
-    .then(({ hash, blockBytes }) => {
-      const block = JSON.parse(blockBytes.toString("utf8"));
-      if (
-        !block ||
-        block.id !== hash ||
-        block.height !== attestation.height ||
-        !/^[0-9a-f]{64}$/i.test(block.merkle_root || "") ||
-        !Number.isSafeInteger(block.timestamp)
-      ) {
-        throw new Error("Esplora returned an invalid or mismatched block header response");
+    .then(({ hash, headerBytes }) => {
+      const headerHex = headerBytes.toString("utf8").trim();
+      if (!/^[0-9a-f]{160}$/i.test(headerHex)) {
+        throw new Error(
+          "Esplora returned an invalid 80-byte Bitcoin header",
+        );
+      }
+      const header = Buffer.from(headerHex, "hex");
+      const firstHash = crypto.createHash("sha256").update(header).digest();
+      const blockHash = crypto
+        .createHash("sha256")
+        .update(firstHash)
+        .digest()
+        .reverse()
+        .toString("hex");
+      if (blockHash !== hash) {
+        throw new Error(
+          "Bitcoin block header hash does not match the indexed block hash",
+        );
+      }
+      // Keep the raw header's internal byte order. The reference Python
+      // verifier compares the OTS message directly with hashMerkleRoot bytes.
+      const merkleRoot = header.subarray(36, 68).toString("hex");
+      const blockTime = header.readUInt32LE(68);
+      if (blockTime <= 0) {
+        throw new Error("Bitcoin block header contains an invalid timestamp");
       }
       const attestedTime = attestation.verifyAgainstBlockheader(
-        msg.toReversed(),
-        { merkleroot: block.merkle_root, time: block.timestamp },
+        msg,
+        { merkleroot: merkleRoot, time: blockTime },
       );
       return {
         attestedTime,
@@ -648,10 +668,10 @@ async function runVerify(filePath, opts) {
     "Attested time: " + new Date(attestedTime * 1000).toISOString(),
   );
   console.log(
-    "Verification backend: Blockstream Esplora light-client block-header lookup.",
+    "Verification backend: Blockstream Esplora raw header, SHA-256d checked against the indexed block ID.",
   );
   console.log(
-    "A remote explorer supplies the block header; this is not an independent full-node consensus check.",
+    "A remote explorer supplies the height-to-active-chain block-ID mapping; this is not full-node consensus validation.",
   );
   process.exitCode = 0;
   return {
