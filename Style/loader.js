@@ -73,7 +73,7 @@
       "docx",
     ],
     metadata: ["Metadata/metadata.js", "jspdf", "docx"],
-    timestamp: ["Timestamp/timestamp.js"],
+    timestamp: ["opentimestamps", "Timestamp/timestamp.js"],
     did: ["Decentralized_Identity_DID/did.js", "jspdf", "docx"],
     "face-biometric": [
       "Face_Biometric/face_engine.js",

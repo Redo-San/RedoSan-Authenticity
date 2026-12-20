@@ -298,39 +298,41 @@ program
 program
   .command("upgrade")
   .description(
-    "Upgrade an incomplete .ots timestamp proof via calendar aggregator",
+    "Upgrade an existing OpenTimestamps proof using its embedded calendar attestations",
   )
   .argument("<file>", "Path to .ots proof file")
   .option("-o, --output <file>", "Output file path")
   .action(async (filePath, opts) => {
-    const { upgradeOts, otsParse } = require("./commands/timestamp");
+    const { upgradeOts } = require("./commands/timestamp");
     const { readFileBytes } = require("./utils");
     try {
       const data = readFileBytes(filePath);
-      // Extract the 32-byte SHA-256 hash from the .ots, send only that
-      const parsed = otsParse(data);
-      const hashBytes = new Uint8Array(parsed.hash);
-      const resp = await upgradeOts(hashBytes);
-      // Build complete .ots: header + version + tag + hash + aggregator response
-      const OTS_HEADER = [
-        0x00, 0x4f, 0x70, 0x65, 0x6e, 0x54, 0x69, 0x6d, 0x65, 0x73, 0x74, 0x61,
-        0x6d, 0x70, 0x73, 0x00, 0x00, 0x50, 0x72, 0x6f, 0x6f, 0x66, 0x00, 0xbf,
-        0x89, 0xe2, 0xe8, 0x84, 0xe8, 0x92, 0x94,
-      ];
-      const full = new Uint8Array(OTS_HEADER.length + 1 + 1 + 32 + resp.length);
-      full.set(new Uint8Array(OTS_HEADER), 0);
-      full[OTS_HEADER.length] = 1;
-      full[OTS_HEADER.length + 1] = 0x08;
-      full.set(hashBytes, OTS_HEADER.length + 2);
-      full.set(resp, OTS_HEADER.length + 2 + 32);
+      const upgraded = await upgradeOts(data);
       const outPath = opts.output ? path.resolve(opts.output) : filePath;
-      fs.writeFileSync(outPath, Buffer.from(full));
+      const proofBytes = Buffer.from(upgraded.bytes);
+      fs.writeFileSync(outPath, proofBytes);
       console.log(
-        `Upgraded .ots proof saved to: ${outPath} (${full.length} bytes)`,
+        (upgraded.changed ? "Upgraded" : "No new attestations found for") +
+          " .ots proof: " +
+          outPath +
+          " (" +
+          proofBytes.length +
+          " bytes)",
       );
+      const hasBitcoin = upgraded.attestations.some(
+        (attestation) =>
+          attestation instanceof
+          require("../vendor/opentimestamps.min.js").Notary
+            .BitcoinBlockHeaderAttestation,
+      );
+      if (hasBitcoin) {
+        console.log("Proof now contains a Bitcoin block-header attestation; run timestamp verify to validate it.");
+      } else {
+        console.log("Proof remains pending; it is not yet a verified blockchain timestamp.");
+      }
     } catch (error) {
-      console.error(`Upgrade failed: ${error.message}`);
-      process.exit(1);
+      console.error("Upgrade failed: " + error.message);
+      process.exitCode = 1;
     }
   });
 

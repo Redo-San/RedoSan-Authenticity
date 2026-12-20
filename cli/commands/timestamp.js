@@ -1,257 +1,277 @@
 // ── CLI: Timestamp Command ──
-// Creates/verifies OpenTimestamps (.ots) proofs
+// OpenTimestamps serialization, calendar upgrades, and attestation verification.
 
 const path = require("node:path");
 const crypto = require("node:crypto");
-const https = require("node:https");
 const fs = require("node:fs");
 const { readFileBytes, getFileInfo, fmtSize } = require("../utils");
+const OpenTimestamps = require("../../vendor/opentimestamps.min.js");
 
-// ── OTS constants (copied from timestamp.js) ──
-var OTS_HEADER = [
-  0x00, 0x4f, 0x70, 0x65, 0x6e, 0x54, 0x69, 0x6d, 0x65, 0x73, 0x74, 0x61, 0x6d,
-  0x70, 0x73, 0x00, 0x00, 0x50, 0x72, 0x6f, 0x6f, 0x66, 0x00, 0xbf, 0x89, 0xe2,
-  0xe8, 0x84, 0xe8, 0x92, 0x94,
-];
-var OTS_MAJOR_VERSION = 1;
-var OTS_SHA256_TAG = 0x08;
+const VERIFY_TIMEOUT_MS = 15_000;
 
-/**
- *
- * @param sha256Bytes
- */
-function otsBuildDetached(sha256Bytes) {
-  var out = [...OTS_HEADER, OTS_MAJOR_VERSION, OTS_SHA256_TAG];
-  for (let i = 0; i < 32; i++) out.push(sha256Bytes[i]);
-  return new Uint8Array(out);
+// The upstream client reads this.timeout from RemoteCalendar instances. Its
+// constructor does not assign a default, so set a bounded timeout on the class.
+if (
+  OpenTimestamps.Calendar &&
+  OpenTimestamps.Calendar.RemoteCalendar &&
+  OpenTimestamps.Calendar.RemoteCalendar.prototype
+) {
+  OpenTimestamps.Calendar.RemoteCalendar.prototype.timeout =
+    VERIFY_TIMEOUT_MS;
+}
+
+function getAttestations(detached) {
+  return Array.from(detached.timestamp.allAttestations().values());
 }
 
 /**
- *
- * @param bytes
+ * Deserialize a complete OpenTimestamps proof using the protocol client.
+ * A header + hash prefix is not a valid proof and is rejected by the parser.
+ * @param {Uint8Array|ArrayBuffer|Buffer|number[]} bytes
  */
 function otsParse(bytes) {
-  var data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  var off = 0;
-  var magic = data.slice(off, off + OTS_HEADER.length);
-  off += OTS_HEADER.length;
-  for (const [i, element] of OTS_HEADER.entries()) {
-    if (magic[i] !== element)
-      throw new Error("Invalid OTS file: bad magic bytes");
+  const data =
+    bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const detached = OpenTimestamps.DetachedTimestampFile.deserialize(data);
+  const tag = detached.fileHashOp._HASHLIB_NAME();
+  if (tag !== "sha256") {
+    throw new Error(
+      "Unsupported OTS file hash: only SHA-256 proofs are supported",
+    );
   }
-  var ver = data[off++];
-  if (ver !== OTS_MAJOR_VERSION)
-    throw new Error(`Unsupported OTS version: ${ver}`);
-  var tag = data[off++];
-  if (tag !== OTS_SHA256_TAG)
-    throw new Error("Unsupported hash: only SHA-256 supported");
-  var hash = data.slice(off, off + 32);
-  return { hash: hash, tag: tag };
-}
-
-var OTS_AGGREGATORS = [
-  "https://a.pool.opentimestamps.org/digest",
-  "https://b.pool.opentimestamps.org/digest",
-];
-
-// Node.js HTTPS POST (replaces fetch)
-/**
- *
- * @param url
- * @param bodyBytes
- */
-function httpsPost(url, bodyBytes) {
-  return new Promise((resolve, reject) => {
-    var urlObj = new URL(url);
-    var options = {
-      hostname: urlObj.hostname,
-      port: urlObj.port || 443,
-      path: urlObj.pathname + urlObj.search,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-        "Content-Length": bodyBytes.length,
-      },
-      timeout: 15_000,
-    };
-    var req = https.request(options, (res) => {
-      var chunks = [];
-      res.on("data", (chunk) => {
-        chunks.push(chunk);
-      });
-      res.on("end", () => {
-        var buf = Buffer.concat(chunks);
-        if (res.statusCode >= 200 && res.statusCode < 300) {
-          resolve(new Uint8Array(buf));
-        } else {
-          reject(
-            new Error(
-              `HTTP ${res.statusCode}: ${buf.toString().substring(0, 200)}`,
-            ),
-          );
-        }
-      });
-    });
-    req.on("error", reject);
-    req.on("timeout", () => {
-      req.destroy();
-      reject(new Error("Request timeout"));
-    });
-    req.write(Buffer.from(bodyBytes));
-    req.end();
-  });
+  return {
+    hash: new Uint8Array(detached.fileDigest()),
+    tag: 0x08,
+    detached,
+    attestations: getAttestations(detached),
+  };
 }
 
 /**
- *
- * @param bytes
+ * Upgrade an existing OTS proof through the calendar URI(s) embedded in it.
+ * Returns the fully serialized proof, not a raw digest or calendar fragment.
+ * @param {Uint8Array|ArrayBuffer|Buffer|number[]} bytes
  */
 async function upgradeOts(bytes) {
-  var lastErr;
-  for (var url of OTS_AGGREGATORS) {
-    try {
-      return await httpsPost(url, bytes);
-    } catch (error) {
-      lastErr = error;
-    }
-  }
-  throw lastErr;
+  const parsed = otsParse(bytes);
+  const changed = await OpenTimestamps.upgrade(parsed.detached, {
+    timeout: VERIFY_TIMEOUT_MS,
+  });
+  const upgradedBytes = Buffer.from(parsed.detached.serializeToBytes());
+  const upgraded = otsParse(upgradedBytes);
+  return {
+    bytes: new Uint8Array(upgradedBytes),
+    changed: !!changed,
+    attestations: upgraded.attestations,
+  };
 }
 
 /**
- *
- * @param action
- * @param filePath
- * @param opts
+ * @param {string} action
+ * @param {string} filePath
+ * @param {object} opts
  */
 async function runTimestamp(action, filePath, opts) {
   try {
-    if (action === "create") {
-      await runCreate(filePath, opts);
-    } else if (action === "verify") {
-      await runVerify(filePath, opts);
-    } else {
-      console.error(`Unknown action: ${action}`);
-      console.error("Available: create, verify");
-      process.exit(1);
-    }
+    if (action === "create") return await runCreate(filePath, opts || {});
+    if (action === "verify") return await runVerify(filePath, opts || {});
+    throw new Error("Unknown action: " + action + ". Available: create, verify");
   } catch (error) {
-    console.error(`Error: ${error.message}`);
-    process.exit(1);
+    console.error("Error: " + error.message);
+    process.exitCode = 1;
+    return { status: "error", error: error.message };
   }
 }
 
 /**
- *
- * @param filePath
- * @param opts
+ * @param {string} filePath
+ * @param {object} opts
  */
 async function runCreate(filePath, opts) {
   const absPath = path.resolve(filePath);
   const data = readFileBytes(absPath);
-  const info = getFileInfo(filePath);
-
-  // Compute SHA-256
-  const sha256Hash = crypto
-    .createHash("sha256")
-    .update(Buffer.from(data))
-    .digest();
-  const sha256Bytes = new Uint8Array(sha256Hash);
+  const info = getFileInfo(absPath);
+  const fileBytes = new Uint8Array(data);
+  const hash = crypto.createHash("sha256").update(Buffer.from(fileBytes)).digest();
 
   console.log("Creating OpenTimestamps proof...");
+  const detached = OpenTimestamps.DetachedTimestampFile.fromBytes(
+    new OpenTimestamps.Ops.OpSHA256(),
+    fileBytes,
+  );
 
-  // Try to upgrade via calendar aggregator (send raw 32-byte hash only)
-  let upgraded = false;
-  let upgradedBytes;
-  try {
-    const resp = await upgradeOts(sha256Bytes);
-    // Aggregator returns timestamp operations — wrap in .ots format
-    upgradedBytes = new Uint8Array(
-      OTS_HEADER.length + 1 + 1 + 32 + resp.length,
+  await OpenTimestamps.stamp(detached, {
+    calendars: OpenTimestamps.Calendar.DEFAULT_AGGREGATORS,
+    m: 1,
+  });
+
+  const attestations = getAttestations(detached);
+  if (attestations.length === 0) {
+    throw new Error(
+      "No OpenTimestamps calendar returned a valid commitment. No .ots proof was written; retry later.",
     );
-    upgradedBytes.set(new Uint8Array(OTS_HEADER), 0);
-    upgradedBytes[OTS_HEADER.length] = 1;
-    upgradedBytes[OTS_HEADER.length + 1] = 0x08;
-    upgradedBytes.set(sha256Bytes, OTS_HEADER.length + 2);
-    upgradedBytes.set(resp, OTS_HEADER.length + 2 + 32);
-    upgraded = true;
-  } catch {
-    // Aggregator unreachable — build incomplete .ots as fallback
-    upgradedBytes = otsBuildDetached(sha256Bytes);
-    console.log(
-      "⚠ Calendar aggregator unreachable (will create incomplete .ots)",
-    );
-    console.log("  To complete later: redosan timestamp upgrade proof.ots");
   }
 
-  // Determine output path
-  const outputPath = opts.output ? path.resolve(opts.output) : `${absPath}.ots`;
+  const proofBytes = Buffer.from(detached.serializeToBytes());
+  const parsed = otsParse(proofBytes);
+  const outputPath = opts.output
+    ? path.resolve(opts.output)
+    : absPath + ".ots";
 
-  fs.writeFileSync(outputPath, Buffer.from(upgradedBytes));
+  fs.writeFileSync(outputPath, proofBytes);
 
-  console.log(
-    `\n✓ ${upgraded ? "Complete" : "Incomplete"} .ots timestamp created`,
+  const hasBitcoinAttestation = attestations.some(
+    (attestation) =>
+      attestation instanceof
+      OpenTimestamps.Notary.BitcoinBlockHeaderAttestation,
   );
-  console.log(`File: ${info.name}`);
-  console.log(`SHA-256: ${sha256Hash.toString("hex")}`);
-  console.log(`Size: ${fmtSize(info.size)}`);
-  console.log(`Proof: ${outputPath} (${upgradedBytes.length} bytes)`);
+  console.log("\n✓ OpenTimestamps proof created");
+  console.log("File: " + info.name);
+  console.log("SHA-256: " + hash.toString("hex"));
+  console.log("Size: " + fmtSize(info.size));
+  console.log("Proof: " + outputPath + " (" + proofBytes.length + " bytes)");
+  if (hasBitcoinAttestation) {
+    console.log(
+      "The proof contains a Bitcoin block-header attestation. Run verify to validate it.",
+    );
+  } else {
+    console.log(
+      "Status: PENDING calendar/blockchain attestation. This is not yet a verified blockchain timestamp.",
+    );
+  }
+
+  return {
+    status: hasBitcoinAttestation
+      ? "proof_created_with_block_attestation"
+      : "pending_calendar_attestation",
+    outputPath,
+    hash: parsed.hash,
+    attestations: parsed.attestations,
+  };
 }
 
 /**
- *
- * @param filePath
- * @param opts
+ * @param {string} filePath
+ * @param {object} opts
  */
 async function runVerify(filePath, opts) {
   const absPath = path.resolve(filePath);
-  const data = readFileBytes(absPath);
-  const info = getFileInfo(filePath);
-
-  // Determine .ots proof path
-  let otsPath;
-  otsPath = opts.output ? path.resolve(opts.output) : `${absPath}.ots`;
+  const data = new Uint8Array(readFileBytes(absPath));
+  const info = getFileInfo(absPath);
+  const otsPath = opts.output ? path.resolve(opts.output) : absPath + ".ots";
 
   if (!fs.existsSync(otsPath)) {
-    console.error(`Proof file not found: ${otsPath}`);
-    console.error("Use -o/--output to specify the .ots proof file");
-    process.exit(1);
+    throw new Error(
+      "Proof file not found: " +
+        otsPath +
+        ". Use -o/--output to specify the .ots proof file.",
+    );
   }
 
-  const otsData = readFileBytes(otsPath);
-  const parsed = otsParse(otsData);
-
-  // Compute file's SHA-256
+  const parsed = otsParse(readFileBytes(otsPath));
   const fileHash = crypto
     .createHash("sha256")
     .update(Buffer.from(data))
     .digest();
-  const fileHashBytes = new Uint8Array(fileHash);
+  const proofHash = Buffer.from(parsed.hash);
 
-  // Compare
-  let match = true;
-  for (let i = 0; i < 32; i++) {
-    if (fileHashBytes[i] !== parsed.hash[i]) {
-      match = false;
-      break;
-    }
-  }
-
-  console.log(`Verification: ${info.name}`);
-  console.log(`Proof: ${otsPath}`);
+  console.log("Verification: " + info.name);
+  console.log("Proof: " + otsPath);
   console.log("─".repeat(60));
-  console.log(`File SHA-256:  ${fileHash.toString("hex")}`);
-  console.log(`.ots SHA-256:  ${Buffer.from(parsed.hash).toString("hex")}`);
+  console.log("File SHA-256:  " + fileHash.toString("hex"));
+  console.log(".ots SHA-256:  " + proofHash.toString("hex"));
   console.log("─".repeat(60));
 
-  if (match) {
-    console.log("\n✓ Verified! Hash matches the .ots proof.");
-    console.log("  The file has NOT changed since the timestamp was created.");
-  } else {
-    console.log("\n✗ Hash MISMATCH! The file has been modified.");
-    console.log("  The file has changed since the timestamp was created.");
-    process.exit(1);
+  if (!crypto.timingSafeEqual(fileHash, proofHash)) {
+    throw new Error("HASH MISMATCH: file bytes do not match the OTS commitment.");
   }
+
+  const pending = parsed.attestations.some(
+    (attestation) =>
+      attestation instanceof OpenTimestamps.Notary.PendingAttestation,
+  );
+  const unknown = parsed.attestations.some(
+    (attestation) =>
+      attestation instanceof OpenTimestamps.Notary.UnknownAttestation,
+  );
+  const bitcoin = parsed.attestations.some(
+    (attestation) =>
+      attestation instanceof
+      OpenTimestamps.Notary.BitcoinBlockHeaderAttestation,
+  );
+  const litecoin = parsed.attestations.some(
+    (attestation) =>
+      attestation instanceof
+      OpenTimestamps.Notary.LitecoinBlockHeaderAttestation,
+  );
+
+  if (unknown || (litecoin && !bitcoin)) {
+    console.log(
+      "\nNOT VERIFIED: the proof contains an attestation type this client cannot validate.",
+    );
+    process.exitCode = 2;
+    return { status: "unsupported_attestation" };
+  }
+
+  if (!bitcoin) {
+    const status = pending
+      ? "pending_calendar_attestation"
+      : "hash_matches_only";
+    console.log(
+      pending
+        ? "\nPENDING: file hash matches, but the proof has no verified Bitcoin block-header attestation yet."
+        : "\nHASH MATCH ONLY: file bytes match the commitment, but no timestamp attestation was found.",
+    );
+    console.log("A matching hash alone does not prove when the file existed.");
+    process.exitCode = 2;
+    return { status, hash: fileHash.toString("hex") };
+  }
+
+  const original = OpenTimestamps.DetachedTimestampFile.fromBytes(
+    parsed.detached.fileHashOp,
+    data,
+  );
+  let verification;
+  try {
+    verification = await OpenTimestamps.verify(
+      parsed.detached,
+      original,
+      { timeout: VERIFY_TIMEOUT_MS },
+    );
+  } catch (error) {
+    console.error(
+      "\nNOT VERIFIED: the attestation could not be validated: " +
+        error.message,
+    );
+    console.error(
+      "This may be a network/backend failure or an invalid block-header proof; no positive result is claimed.",
+    );
+    process.exitCode = 2;
+    return { status: "verification_unavailable", error: error.message };
+  }
+
+  if (!verification || !verification.bitcoin) {
+    console.log(
+      "\nNOT VERIFIED: no Bitcoin block-header attestation was successfully validated.",
+    );
+    process.exitCode = 2;
+    return { status: "attestation_not_verified" };
+  }
+
+  const block = verification.bitcoin;
+  console.log("\n✓ Bitcoin block-header attestation verified");
+  console.log("Block height: " + block.height);
+  console.log(
+    "Attested time: " + new Date(block.timestamp * 1000).toISOString(),
+  );
+  console.log(
+    "Verification backend: local Bitcoin Core when configured; otherwise an Esplora light-client block-header lookup.",
+  );
+  console.log(
+    "A remote explorer supplies the header; this is not an independent full-node consensus check.",
+  );
+  process.exitCode = 0;
+  return { status: "verified_blockchain_attestation", bitcoin: block };
 }
 
-module.exports = { runTimestamp, upgradeOts, otsParse };
+module.exports = { runTimestamp, upgradeOts, otsParse, runCreate, runVerify };

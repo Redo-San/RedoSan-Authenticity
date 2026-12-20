@@ -11,16 +11,8 @@ globalThis.location = {
   hostname: "localhost",
   origin: "null",
 };
-// Node 20 has Web Crypto API built in — no stub needed
-globalThis.__ = (k, d) => d || k;
-globalThis.setTimeout = setTimeout;
-globalThis.fetch = async () => {
-  throw new Error("no network");
-};
-globalThis.AbortController = class {
-  constructor() {}
-  abort() {}
-};
+globalThis.__ = (key, fallback) => fallback || key;
+globalThis.OpenTimestamps = require("../../vendor/opentimestamps.min.js");
 
 const src = fs.readFileSync(
   path.join(__dirname, "../../Timestamp/timestamp.js"),
@@ -30,151 +22,172 @@ vm.runInThisContext(src, {
   filename: path.resolve(__dirname, "../../Timestamp/timestamp.js"),
 });
 
-describe("Timestamp — otsBuildDetached", () => {
-  it("should build a valid OTS byte array", () => {
-    const fileBytes = new Uint8Array([1, 2, 3]);
-    const sha256Bytes = new Uint8Array(32).fill(0xab);
-    const result = otsBuildDetached(fileBytes, sha256Bytes);
-    assert.ok(result instanceof Uint8Array);
-    // Header (31 bytes) + version (1) + SHA-256 tag (1) + 32 bytes hash
-    assert.equal(result.length, 31 + 1 + 1 + 32);
-    // Check OTS header magic
-    const expectedHeader = [
-      0x00, 0x4f, 0x70, 0x65, 0x6e, 0x54, 0x69, 0x6d, 0x65, 0x73, 0x74, 0x61,
-      0x6d, 0x70, 0x73, 0x00, 0x00, 0x50, 0x72, 0x6f, 0x6f, 0x66, 0x00, 0xbf,
-      0x89, 0xe2, 0xe8, 0x84, 0xe8, 0x92, 0x94,
-    ];
-    for (let i = 0; i < expectedHeader.length; i++) {
-      assert.equal(result[i], expectedHeader[i]);
-    }
-    // Version byte
-    assert.equal(result[31], 1);
-    // SHA-256 tag
-    assert.equal(result[32], 0x08);
-    // Hash bytes
-    for (let i = 33; i < 65; i++) {
-      assert.equal(result[i], 0xab);
-    }
-  });
+function makeProof(fileBytes, kind) {
+  const client = globalThis.OpenTimestamps;
+  const hash = new Uint8Array(
+    require("node:crypto").createHash("sha256").update(fileBytes).digest(),
+  );
+  const detached = client.DetachedTimestampFile.fromHash(
+    new client.Ops.OpSHA256(),
+    hash,
+  );
+  if (kind === "pending") {
+    detached.timestamp.attestations.push(
+      new client.Notary.PendingAttestation(
+        "https://a.pool.opentimestamps.org",
+      ),
+    );
+  } else if (kind === "bitcoin") {
+    detached.timestamp.attestations.push(
+      new client.Notary.BitcoinBlockHeaderAttestation(840000),
+    );
+  }
+  return new Uint8Array(detached.serializeToBytes());
+}
 
-  it("should handle all-zero hash", () => {
-    const result = otsBuildDetached(new Uint8Array(0), new Uint8Array(32));
-    assert.equal(result.length, 65);
-    for (let i = 33; i < 65; i++) {
-      assert.equal(result[i], 0);
-    }
-  });
-});
-
-describe("Timestamp — otsParse", () => {
-  it("should parse a valid OTS byte array", () => {
-    const sha256Bytes = new Uint8Array(32);
-    for (let i = 0; i < 32; i++) sha256Bytes[i] = i + 1;
-    const ots = otsBuildDetached(new Uint8Array(0), sha256Bytes);
-    const parsed = otsParse(ots);
-    assert.ok(parsed.hash instanceof Uint8Array);
+describe("Timestamp — OpenTimestamps protocol parsing", () => {
+  it("parses a valid pending proof using the bundled protocol client", () => {
+    const bytes = new TextEncoder().encode("browser pending proof");
+    const parsed = otsParse(makeProof(bytes, "pending"));
     assert.equal(parsed.hash.length, 32);
-    assert.equal(parsed.tag, 0x08);
-    for (let i = 0; i < 32; i++) {
-      assert.equal(parsed.hash[i], i + 1);
-    }
-  });
-
-  it("should accept regular array as input", () => {
-    const sha256Bytes = new Uint8Array(32).fill(0x42);
-    const ots = otsBuildDetached(new Uint8Array(0), sha256Bytes);
-    const asArray = Array.from(ots);
-    const parsed = otsParse(asArray);
-    assert.equal(parsed.tag, 0x08);
-    assert.equal(parsed.hash[0], 0x42);
-  });
-
-  it("should throw for bad magic bytes", () => {
-    assert.throws(() => otsParse(new Uint8Array(65)), /Invalid OTS file/);
-  });
-
-  it("should throw for unsupported version", () => {
-    const valid = otsBuildDetached(new Uint8Array(0), new Uint8Array(32));
-    valid[31] = 99; // wrong version
-    assert.throws(() => otsParse(valid), /Unsupported OTS version/);
-  });
-
-  it("should throw for unsupported hash tag", () => {
-    const valid = otsBuildDetached(new Uint8Array(0), new Uint8Array(32));
-    valid[32] = 0xff; // unsupported tag
-    assert.throws(() => otsParse(valid), /Unsupported hash/);
-  });
-});
-
-describe("Timestamp — getOtsUpgradeCommand", () => {
-  it("should return a string with CLI instructions", () => {
-    const cmd = getOtsUpgradeCommand("testfile");
-    assert.ok(typeof cmd === "string");
-    assert.ok(cmd.includes("opentimestamps"));
-    assert.ok(cmd.includes("testfile"));
-  });
-
-  it("should escape file names with single quotes", () => {
-    const cmd = getOtsUpgradeCommand("it's");
-    // The replace converts ' to '\'' (end single-quote, escaped quote, resume single-quote)
-    // In the ots upgrade command line, the escaped name appears
-    assert.ok(cmd.includes("it"));
-    assert.ok(cmd.includes("s"));
-  });
-
-  it("should handle empty file name", () => {
-    const cmd = getOtsUpgradeCommand("");
-    assert.ok(typeof cmd === "string");
-  });
-});
-
-describe("Timestamp — upgradeOts", () => {
-  // Fetch is already stubbed in global setup to throw "no network"
-  // upgradeOts tries both aggregators and re-throws the last error
-
-  it("should throw when all aggregators fail (fetch stub)", async () => {
-    await assert.rejects(
-      () => upgradeOts(new Uint8Array([1, 2, 3])),
-      /no network/,
+    assert.ok(
+      parsed.attestations[0] instanceof
+        OpenTimestamps.Notary.PendingAttestation,
     );
   });
 
-  it("should throw when fetch returns non-ok HTTP response", async () => {
-    const origFetch = globalThis.fetch;
-    globalThis.fetch = async (url, opts) => {
-      return {
-        ok: false,
-        status: 503,
-        arrayBuffer: async () => new Uint8Array(0).buffer,
-      };
+  it("rejects a bare header-and-hash prefix as an invalid OTS proof", () => {
+    const header = new Uint8Array([
+      0x00, 0x4f, 0x70, 0x65, 0x6e, 0x54, 0x69, 0x6d, 0x65, 0x73, 0x74,
+      0x61, 0x6d, 0x70, 0x73, 0x00, 0x00, 0x50, 0x72, 0x6f, 0x6f, 0x66,
+      0x00, 0xbf, 0x89, 0xe2, 0xe8, 0x84, 0xe8, 0x92, 0x94,
+    ]);
+    const bare = new Uint8Array(65);
+    bare.set(header);
+    bare[31] = 1;
+    bare[32] = 0x08;
+    assert.throws(() => otsParse(bare));
+  });
+});
+
+describe("Timestamp — proof creation and upgrade", () => {
+  it("creates a valid pending proof only after a calendar attestation is added", async () => {
+    const client = globalThis.OpenTimestamps;
+    const originalStamp = client.stamp;
+    client.stamp = async (detached) => {
+      detached.timestamp.attestations.push(
+        new client.Notary.PendingAttestation(
+          "https://a.pool.opentimestamps.org",
+        ),
+      );
     };
     try {
-      await assert.rejects(
-        () => upgradeOts(new Uint8Array([1, 2, 3])),
-        /HTTP 503/,
-      );
+      const bytes = new TextEncoder().encode("timestamp fixture");
+      const file = { arrayBuffer: async () => bytes.buffer };
+      const created = await otsCreateForFile(file);
+      assert.equal(created.complete, false);
+      assert.equal(created.pending, true);
+      assert.ok(otsParse(created.otsBytes).attestations.length > 0);
     } finally {
-      globalThis.fetch = origFetch;
+      client.stamp = originalStamp;
     }
   });
 
-  it("should succeed when fetch returns ok response", async () => {
-    // Temporarily override fetch to return a successful response
-    const origFetch = globalThis.fetch;
-    globalThis.fetch = async (url, opts) => {
-      return {
-        ok: true,
-        arrayBuffer: async () => new Uint8Array([0x01, 0x02, 0x03]).buffer,
-      };
+  it("does not create a proof when no calendar returns an attestation", async () => {
+    const client = globalThis.OpenTimestamps;
+    const originalStamp = client.stamp;
+    client.stamp = async () => {};
+    try {
+      const bytes = new TextEncoder().encode("offline fixture");
+      const file = { arrayBuffer: async () => bytes.buffer };
+      await assert.rejects(
+        () => otsCreateForFile(file),
+        /No OpenTimestamps calendar returned a valid commitment/,
+      );
+    } finally {
+      client.stamp = originalStamp;
+    }
+  });
+
+  it("upgrades an embedded pending attestation using the protocol client", async () => {
+    const client = globalThis.OpenTimestamps;
+    const originalUpgrade = client.upgrade;
+    client.upgrade = async (detached) => {
+      detached.timestamp.attestations.push(
+        new client.Notary.BitcoinBlockHeaderAttestation(840001),
+      );
+      return true;
     };
     try {
-      const result = await upgradeOts(new Uint8Array([1, 2, 3]));
-      assert.ok(result instanceof Uint8Array);
-      assert.equal(result.length, 3);
-      assert.equal(result[0], 0x01);
-      assert.equal(result[1], 0x02);
+      const bytes = new TextEncoder().encode("upgrade fixture");
+      const result = await upgradeOts(makeProof(bytes, "pending"));
+      assert.equal(result.changed, true);
+      assert.ok(
+        result.attestations.some(
+          (attestation) =>
+            attestation instanceof
+            client.Notary.BitcoinBlockHeaderAttestation,
+        ),
+      );
     } finally {
-      globalThis.fetch = origFetch;
+      client.upgrade = originalUpgrade;
+    }
+  });
+
+  it("provides supported upgrade instructions without raw-hash posting", () => {
+    const instructions = getOtsUpgradeCommand("song.mp3");
+    assert.ok(instructions.includes("opentimestamps.org"));
+    assert.ok(instructions.includes('ots upgrade "song.mp3.ots"'));
+    assert.ok(!instructions.includes("Invoke-WebRequest"));
+  });
+});
+
+describe("Timestamp — attestation verification", () => {
+  it("returns pending, not verified, for a matching pending proof", async () => {
+    const client = globalThis.OpenTimestamps;
+    const originalVerify = client.verify;
+    client.verify = async () => ({});
+    try {
+      const bytes = new TextEncoder().encode("pending verify fixture");
+      const result = await otsVerifyForFile(bytes, makeProof(bytes, "pending"));
+      assert.equal(result.status, "pending_calendar_attestation");
+    } finally {
+      client.verify = originalVerify;
+    }
+  });
+
+  it("returns verified only when the client validates a Bitcoin attestation", async () => {
+    const client = globalThis.OpenTimestamps;
+    const originalVerify = client.verify;
+    client.verify = async () => ({
+      bitcoin: { height: 840000, timestamp: 1710000000 },
+    });
+    try {
+      const bytes = new TextEncoder().encode("bitcoin verify fixture");
+      const result = await otsVerifyForFile(bytes, makeProof(bytes, "bitcoin"));
+      assert.equal(result.status, "verified_blockchain_attestation");
+      assert.equal(result.bitcoin.height, 840000);
+    } finally {
+      client.verify = originalVerify;
+    }
+  });
+
+  it("reports a hash mismatch without invoking attestation verification", async () => {
+    const client = globalThis.OpenTimestamps;
+    const originalVerify = client.verify;
+    let called = false;
+    client.verify = async () => {
+      called = true;
+      return {};
+    };
+    try {
+      const bytes = new TextEncoder().encode("actual file");
+      const proof = makeProof(new TextEncoder().encode("different file"), "pending");
+      const result = await otsVerifyForFile(bytes, proof);
+      assert.equal(result.status, "hash_mismatch");
+      assert.equal(called, false);
+    } finally {
+      client.verify = originalVerify;
     }
   });
 });

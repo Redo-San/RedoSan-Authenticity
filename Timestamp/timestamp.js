@@ -15,106 +15,178 @@
 /* c8 ignore stop */
 // ── OpenTimestamps (.ots) client (100% browser, no server required) ──
 
-// OTS header magic: \x00OpenTimestamps\x00\x00Proof\x00\xbf\x89\xe2\xe8\x84\xe8\x92\x94
-var OTS_HEADER = [
-  0x00, 0x4f, 0x70, 0x65, 0x6e, 0x54, 0x69, 0x6d, 0x65, 0x73, 0x74, 0x61, 0x6d,
-  0x70, 0x73, 0x00, 0x00, 0x50, 0x72, 0x6f, 0x6f, 0x66, 0x00, 0xbf, 0x89, 0xe2,
-  0xe8, 0x84, 0xe8, 0x92, 0x94,
-];
-var OTS_MAJOR_VERSION = 1; // version varuint
-var OTS_SHA256_TAG = 0x08; // SHA-256 op tag
+// The timestamp section loads the bundled OpenTimestamps client before this
+// module. Never treat a matching file hash as proof of a timestamp.
+function getOtsClient() {
+  var client =
+    typeof OpenTimestamps !== "undefined" ? OpenTimestamps : null;
+  if (
+    !client ||
+    !client.DetachedTimestampFile ||
+    !client.Ops ||
+    !client.Notary
+  ) {
+    throw new Error("OpenTimestamps protocol client is not loaded");
+  }
+  if (client.Calendar && client.Calendar.RemoteCalendar) {
+    client.Calendar.RemoteCalendar.prototype.timeout = 15000;
+  }
+  return client;
+}
 
-/**
- *
- * @param fileBytes
- * @param sha256Bytes
- */
-function otsBuildDetached(fileBytes, sha256Bytes) {
-  // Build a minimal valid .ots byte array (incomplete timestamp)
-  var out = [...OTS_HEADER, OTS_MAJOR_VERSION, OTS_SHA256_TAG];
-
-  for (var i = 0; i < 32; i++) out.push(sha256Bytes[i]);
-  return new Uint8Array(out);
+function otsAttestations(detached) {
+  return Array.from(detached.timestamp.allAttestations().values());
 }
 
 /**
- *
- * @param bytes
+ * Deserialize and validate the complete OTS serialization.
+ * @param {Uint8Array|ArrayBuffer|number[]} bytes
  */
 function otsParse(bytes) {
-  // Parse .ots file, return { hash: Uint8Array(32), fileHashOp: number } or throw
+  var client = getOtsClient();
   var data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  var off = 0;
-  /**
-   *
-   * @param n
-   */
-  function read(n) {
-    var slice = data.slice(off, off + n);
-    off += n;
-    return slice;
+  var detached = client.DetachedTimestampFile.deserialize(data);
+  if (detached.fileHashOp._HASHLIB_NAME() !== "sha256") {
+    throw new Error("Unsupported OTS file hash: only SHA-256 is supported");
   }
-  // Check magic
-  var magic = read(OTS_HEADER.length);
-  for (const [i, element] of OTS_HEADER.entries()) {
-    if (magic[i] !== element)
-      throw new Error("Invalid OTS file: bad magic bytes");
-  }
-  // Read version (varuint)
-  var ver = data[off++];
-  if (ver !== OTS_MAJOR_VERSION)
-    throw new Error("Unsupported OTS version: " + ver);
-  // Read file hash op tag
-  var tag = data[off++];
-  if (tag !== OTS_SHA256_TAG)
-    throw new Error("Unsupported hash: only SHA-256 (tag " + tag + ")");
-  // Read 32-byte hash
-  var hash = read(32);
-  return { hash: hash, tag: tag };
+  return {
+    hash: new Uint8Array(detached.fileDigest()),
+    tag: 0x08,
+    detached: detached,
+    attestations: otsAttestations(detached),
+  };
 }
 
-var OTS_AGGREGATORS = [
-  "https://a.pool.opentimestamps.org/digest",
-  "https://b.pool.opentimestamps.org/digest",
-];
-
 /**
- *
- * @param bytes
+ * Upgrade a proof through the calendar URI(s) embedded in its attestations.
+ * @param {Uint8Array|ArrayBuffer|number[]} bytes
  */
 async function upgradeOts(bytes) {
-  var lastErr;
-  for (var url of OTS_AGGREGATORS) {
-    try {
-      var ac = new AbortController();
-      var to = setTimeout(function () {
-        ac.abort();
-      }, 15_000);
-      var resp = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: bytes,
-        signal: ac.signal,
-      });
-      clearTimeout(to);
-      if (!resp.ok) throw new Error("HTTP " + resp.status);
-      return new Uint8Array(await resp.arrayBuffer());
-    } catch (error) {
-      lastErr = error;
-    }
-  }
-  throw lastErr;
+  var client = getOtsClient();
+  var parsed = otsParse(bytes);
+  var changed = await client.upgrade(parsed.detached);
+  var otsBytes = new Uint8Array(parsed.detached.serializeToBytes());
+  return {
+    otsBytes: otsBytes,
+    changed: !!changed,
+    attestations: otsAttestations(parsed.detached),
+  };
 }
 
 /**
- *
+ * Verify both the file commitment and the OpenTimestamps attestations.
+ * A hash match without a verified Bitcoin block-header attestation is not a
+ * successful timestamp verification.
+ * @param {ArrayBuffer|Uint8Array} fileBytes
+ * @param {Uint8Array|ArrayBuffer} otsBytes
+ */
+async function otsVerifyForFile(fileBytes, otsBytes) {
+  var client = getOtsClient();
+  var fileData =
+    fileBytes instanceof Uint8Array ? fileBytes : new Uint8Array(fileBytes);
+  var fileHash = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", fileData),
+  );
+  var fileHex = Array.from(fileHash)
+    .map(function (b) {
+      return b.toString(16).padStart(2, "0");
+    })
+    .join("");
+  var parsed;
+  try {
+    parsed = otsParse(otsBytes);
+  } catch (error) {
+    return { status: "invalid_proof", fileHash: fileHex, error: error.message };
+  }
+  var proofHex = Array.from(parsed.hash)
+    .map(function (b) {
+      return b.toString(16).padStart(2, "0");
+    })
+    .join("");
+  var matches = fileHash.length === parsed.hash.length;
+  for (var i = 0; matches && i < fileHash.length; i++) {
+    if (fileHash[i] !== parsed.hash[i]) matches = false;
+  }
+  if (!matches) {
+    return {
+      status: "hash_mismatch",
+      fileHash: fileHex,
+      proofHash: proofHex,
+    };
+  }
+
+  var original = client.DetachedTimestampFile.fromBytes(
+    parsed.detached.fileHashOp,
+    fileData,
+  );
+  var verification;
+  try {
+    verification = await client.verify(parsed.detached, original, {
+      timeout: 15000,
+    });
+  } catch (error) {
+    return {
+      status: "verification_unavailable",
+      fileHash: fileHex,
+      proofHash: proofHex,
+      error: error.message,
+    };
+  }
+
+  var attestations = otsAttestations(parsed.detached);
+  var hasBitcoin = attestations.some(function (attestation) {
+    return (
+      attestation instanceof client.Notary.BitcoinBlockHeaderAttestation
+    );
+  });
+  var hasPending = attestations.some(function (attestation) {
+    return attestation instanceof client.Notary.PendingAttestation;
+  });
+  var hasUnknown = attestations.some(function (attestation) {
+    return attestation instanceof client.Notary.UnknownAttestation;
+  });
+  var hasLitecoin = attestations.some(function (attestation) {
+    return (
+      attestation instanceof client.Notary.LitecoinBlockHeaderAttestation
+    );
+  });
+
+  if (verification && verification.bitcoin) {
+    return {
+      status: "verified_blockchain_attestation",
+      fileHash: fileHex,
+      proofHash: proofHex,
+      bitcoin: verification.bitcoin,
+    };
+  }
+  if (hasUnknown || (hasLitecoin && !hasBitcoin)) {
+    return {
+      status: "unsupported_attestation",
+      fileHash: fileHex,
+      proofHash: proofHex,
+    };
+  }
+  if (hasPending) {
+    return {
+      status: "pending_calendar_attestation",
+      fileHash: fileHex,
+      proofHash: proofHex,
+    };
+  }
+  return {
+    status: hasBitcoin ? "attestation_not_verified" : "hash_matches_only",
+    fileHash: fileHex,
+    proofHash: proofHex,
+  };
+}
+
+/**
  * @param fileName
  */
 function getOtsUpgradeCommand(fileName) {
-  var escaped = fileName.replaceAll("'", String.raw`'\''`);
+  var safeName = String(fileName).replaceAll('"', '`"');
   return [
-    "# " +
-      __("ts.option1_title", "Option 1 — OpenTimestamps website (easiest):"),
+    "# " + __("ts.option1_title", "Option 1 — OpenTimestamps website:"),
     "#   " + __("ts.option1_step1", "1. Go to https://opentimestamps.org"),
     "#   " +
       __(
@@ -124,65 +196,60 @@ function getOtsUpgradeCommand(fileName) {
     "#   " +
       __(
         "ts.option1_step3",
-        '3. Click "Stamp" to get complete .ots with blockchain proof',
+        '3. Click "Stamp" to request a blockchain attestation',
       ),
     "",
     "# " + __("ts.option2_title", "Option 2 — Official CLI:"),
-    "#   pip install opentimestamps-client",
-    '#   ots upgrade "' + fileName + '.ots"',
-    "",
-    "# " +
-      __(
-        "ts.option3_title",
-        "Option 3 — PowerShell (submit raw hash, 32 bytes only):",
-      ),
-    '#   $hash = (Get-Item "' +
-      fileName.replaceAll('"', '`"') +
-      '.ots").OpenRead();' +
-      " $hash.Position = $hash.Length - 32;" +
-      " $bytes = [byte[]]::new(32);" +
-      " $hash.Read($bytes, 0, 32) | Out-Null;" +
-      " $hash.Close();" +
-      ' Invoke-WebRequest -Uri https://a.pool.opentimestamps.org/digest -Method POST -ContentType "application/x-www-form-urlencoded" -Body $bytes -OutFile "' +
-      fileName.replaceAll('"', '`"') +
-      '.ots.upgraded"',
+    '#   ots upgrade "' + safeName + '.ots"',
   ].join("\n");
 }
 
 /**
- * Builds an OpenTimestamps proof for a file without touching the DOM, so the
- * simplified wizard (SPA) can reuse it without the professional timestamp
- * section markup.
- * @param {File} file File to timestamp.
- * @returns {Promise<{otsBytes: Uint8Array, hex: string, complete: boolean}>} Proof bytes, SHA-256 hex and attestation status.
+ * Creates a standard OpenTimestamps proof using the bundled protocol client.
+ * @param {File} file
  */
 async function otsCreateForFile(file) {
+  var client = getOtsClient();
   var buf = await file.arrayBuffer();
-  var hashBytes = new Uint8Array(await crypto.subtle.digest("SHA-256", buf));
-  var hex = [...hashBytes]
+  var fileBytes = new Uint8Array(buf);
+  var hashBytes = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", fileBytes),
+  );
+  var hex = Array.from(hashBytes)
     .map(function (b) {
       return b.toString(16).padStart(2, "0");
     })
     .join("");
+  var detached = client.DetachedTimestampFile.fromBytes(
+    new client.Ops.OpSHA256(),
+    fileBytes,
+  );
 
-  var otsBytes;
-  var complete = false;
-  try {
-    var resp = await upgradeOts(hashBytes);
-    // Aggregator returns serialized timestamp (timestamp ops only).
-    // Build full .ots: magic + version + SHA-256 tag + file hash + calendar response
-    otsBytes = new Uint8Array(OTS_HEADER.length + 1 + 1 + 32 + resp.length);
-    otsBytes.set(new Uint8Array(OTS_HEADER), 0);
-    otsBytes[OTS_HEADER.length] = 1;
-    otsBytes[OTS_HEADER.length + 1] = 0x08;
-    otsBytes.set(hashBytes, OTS_HEADER.length + 2);
-    otsBytes.set(resp, OTS_HEADER.length + 2 + 32);
-    complete = true;
-  } catch {
-    // Aggregator unreachable ? build incomplete .ots as fallback
-    otsBytes = otsBuildDetached(buf, hashBytes);
+  await client.stamp(detached, {
+    calendars: client.Calendar.DEFAULT_AGGREGATORS,
+    m: 1,
+  });
+
+  var attestations = otsAttestations(detached);
+  if (attestations.length === 0) {
+    throw new Error(
+      "No OpenTimestamps calendar returned a valid commitment. No .ots proof was created; retry later.",
+    );
   }
-  return { otsBytes: otsBytes, hex: hex, complete: complete };
+
+  var otsBytes = new Uint8Array(detached.serializeToBytes());
+  otsParse(otsBytes);
+  var complete = attestations.some(function (attestation) {
+    return (
+      attestation instanceof client.Notary.BitcoinBlockHeaderAttestation
+    );
+  });
+  return {
+    otsBytes: otsBytes,
+    hex: hex,
+    complete: complete,
+    pending: !complete,
+  };
 }
 
 /* c8 ignore start */
@@ -236,24 +303,22 @@ async function handleOtsCreate() {
     if (complete) {
       setText(
         "ts-output",
-        __(
-          "ts.created_success",
-          "✓ Complete .ots timestamp created with blockchain attestation!\n\nSHA-256: {hash}\nSize: {size} bytes\n\nThis .ots file includes merkle proof from the OpenTimestamps calendar aggregator. Verify it anytime using the Verify tab.",
-        )
-          .replace("{hash}", hex)
-          .replace("{size}", otsBytes.length),
+        "✓ OpenTimestamps proof created with a Bitcoin block-header attestation.\n\nSHA-256: " +
+          hex +
+          "\nSize: " +
+          otsBytes.length +
+          " bytes\n\nUse the Verify tab to validate the block-header attestation. A created proof is not reported as verified until that validation succeeds.",
       );
     } else {
       var cmd = getOtsUpgradeCommand(file.name);
       setText(
         "ts-output",
-        __(
-          "ts.created_warning",
-          "SHA-256: {hash}\n\n⚠ Calendar aggregator unreachable. Created an incomplete .ots timestamp ({size} bytes, standard format).\n\nTo attach a blockchain attestation, run one of these commands:\n\n{commands}",
-        )
-          .replace("{hash}", hex)
-          .replace("{size}", otsBytes.length)
-          .replace("{commands}", cmd),
+        "✓ OpenTimestamps calendar accepted the commitment. The proof is PENDING a blockchain attestation; it is not yet a verified timestamp.\n\nSHA-256: " +
+          hex +
+          "\nSize: " +
+          otsBytes.length +
+          " bytes\n\nTo request an upgrade later:\n\n" +
+          cmd,
       );
     }
 
@@ -284,10 +349,7 @@ async function handleOtsVerify() {
   if (!file || !otsFile) {
     setText(
       "ts-output",
-      __(
-        "ts.select_both",
-        "Please select both the original file and its .ots proof",
-      ),
+      __("ts.select_both", "Please select both the original file and its .ots proof"),
     );
     resultDiv.style.display = "block";
     return;
@@ -299,59 +361,59 @@ async function handleOtsVerify() {
   resultDiv.style.display = "none";
 
   try {
-    var [fileBuf, otsBuf] = await Promise.all([
-      file.arrayBuffer(),
-      otsFile.arrayBuffer(),
-    ]);
-    var fileHash = new Uint8Array(
-      await crypto.subtle.digest("SHA-256", fileBuf),
+    var buffers = await Promise.all([file.arrayBuffer(), otsFile.arrayBuffer()]);
+    var result = await otsVerifyForFile(
+      new Uint8Array(buffers[0]),
+      new Uint8Array(buffers[1]),
     );
-    var parsed = otsParse(new Uint8Array(otsBuf));
-    var storedHex = [...parsed.hash]
-      .map(function (b) {
-        return b.toString(16).padStart(2, "0");
-      })
-      .join("");
-    var fileHex = [...fileHash]
-      .map(function (b) {
-        return b.toString(16).padStart(2, "0");
-      })
-      .join("");
-
-    var match = true;
-    for (var i = 0; i < 32; i++) {
-      if (fileHash[i] !== parsed.hash[i]) {
-        match = false;
-        break;
-      }
-    }
-
-    if (match) {
-      setText(
-        "ts-output",
-        __(
-          "ts.verified_match",
-          "✓ Verified! Hash matches the .ots proof.\n\nFile SHA-256: {fileHash}\n.ots SHA-256:  {otsHash}\n\nThe file has NOT changed since the timestamp was created.",
-        )
-          .replace("{fileHash}", fileHex)
-          .replace("{otsHash}", storedHex),
-      );
+    var message;
+    if (result.status === "verified_blockchain_attestation") {
+      message =
+        "✓ Bitcoin block-header attestation VERIFIED.\n\nBlock height: " +
+        result.bitcoin.height +
+        "\nAttested time: " +
+        new Date(result.bitcoin.timestamp * 1000).toISOString() +
+        "\n\nFile SHA-256: " +
+        result.fileHash +
+        "\n.ots SHA-256: " +
+        result.proofHash +
+        "\n\nVerification used local Bitcoin Core when configured; otherwise an Esplora light-client block-header lookup. A remote explorer is not an independent full-node consensus check.";
+    } else if (result.status === "pending_calendar_attestation") {
+      message =
+        "PENDING: The file hash matches the proof, but no Bitcoin block-header attestation has been verified. This is not a verified blockchain timestamp.\n\nFile SHA-256: " +
+        result.fileHash +
+        "\n.ots SHA-256: " +
+        result.proofHash;
+    } else if (result.status === "hash_mismatch") {
+      message =
+        "✗ HASH MISMATCH: the file bytes do not match the .ots commitment.\n\nFile SHA-256: " +
+        result.fileHash +
+        "\n.ots SHA-256: " +
+        result.proofHash;
+    } else if (result.status === "hash_matches_only") {
+      message =
+        "HASH MATCH ONLY: the file bytes match the commitment, but no timestamp attestation was found. A matching hash alone does not prove when the file existed.";
+    } else if (result.status === "unsupported_attestation") {
+      message =
+        "NOT VERIFIED: the proof contains an attestation type this client cannot validate.";
+    } else if (result.status === "attestation_not_verified") {
+      message =
+        "NOT VERIFIED: the proof contains a Bitcoin block-header attestation, but it was not successfully validated.";
     } else {
-      setText(
-        "ts-output",
-        __(
-          "ts.verified_mismatch",
-          "✗ Hash MISMATCH! The file has been modified.\n\nFile SHA-256: {fileHash}\n.ots SHA-256:  {otsHash}\n\nThe file has changed since the timestamp was created.",
-        )
-          .replace("{fileHash}", fileHex)
-          .replace("{otsHash}", storedHex),
-      );
+      message =
+        "NOT VERIFIED: " +
+        (result.error || "the proof could not be parsed or validated.");
     }
+    setText("ts-output", message);
   } catch (error) {
-    setText("ts-output", __("shared.error_prefix", "Error: ") + error.message);
+    setText(
+      "ts-output",
+      __("shared.error_prefix", "Error: ") + error.message,
+    );
+  } finally {
+    resultDiv.style.display = "block";
+    btn.disabled = false;
+    spinner("ts-spinner", false);
   }
-  resultDiv.style.display = "block";
-  btn.disabled = false;
-  spinner("ts-spinner", false);
 }
 /* c8 ignore stop */

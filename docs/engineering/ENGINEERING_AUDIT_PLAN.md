@@ -459,3 +459,16 @@ Before ending or pausing any session:
 - Updated findings F-005, F-006, and F-012 to distinguish code remediation from the remaining local-only WebAuthn trust-boundary question.
 - Validation status: source/test changes staged; focused tests NOT RUN locally because this session has no checked-out working tree/runtime. The audit branch's current GitHub Actions matrix is still queued, so CI confirmation is pending. Do not mark these findings closed until the exact jobs pass.
 - No changes have been made to `main`; all changes are intended for the existing draft PR #674 in one batched commit.
+
+
+
+### 2026-12-20 — OpenTimestamps protocol integration staged
+
+- Replaced the CLI's hand-written 65-byte header/hash parser and raw-digest calendar POST with the repository's bundled OpenTimestamps protocol client.
+- CLI and browser paths now deserialize complete detached timestamp files, use the protocol client for creation and calendar upgrades, and invoke protocol verification against the original file.
+- A positive verification result now requires a verified Bitcoin block-header attestation. Hash-only matches, pending calendar attestations, unsupported attestations, and verification-backend failures remain explicitly non-success states.
+- Removed the fallback that wrote a header/hash prefix when calendars are unavailable. Creation now fails without writing or offering a proof unless at least one calendar returns a valid serialized timestamp commitment.
+- Added tests for full proof parsing, rejection of the former bare receipt, pending-vs-verified states, proof upgrade, and the no-calendar fallback. Updated browser E2E coverage to abort calendar requests and assert that no pseudo-proof download is offered.
+- The timestamp loader now loads the bundled OpenTimestamps client before the timestamp UI.
+- Recorded F-032 for the age/dependency surface of the bundled v0.4.9 client. The code integration does not remove that maintenance risk.
+- Validation status: source and tests staged; no local runtime is available. CLI suite, browser E2E, Markdownlint, Gitleaks, and independent OpenTimestamps Python-client interoperability must pass before these findings can be closed.
