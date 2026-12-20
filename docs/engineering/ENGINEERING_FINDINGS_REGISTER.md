@@ -51,26 +51,24 @@
 - **Recommended direction:** Do not change thresholds based on this bootstrap. Create a consented/licensed, speaker-disjoint benchmark with adequate genuine/impostor trials; report confidence intervals and operating points; document demographic/recording-condition limitations.
 - **Validation:** Artifact review PASS; representative benchmark NOT RUN.
 
-### F-005 — Face WebAuthn challenge generator has a non-CSPRNG fallback
+### F-005 — Face WebAuthn challenge generation is local-only; insecure RNG fallback removed in the audit branch
 
-- **Priority:** Medium (conditional); **confidence:** High for code path, low-to-medium for reachability in real WebAuthn-capable browsers.
-- **Affected path:** `Face_Biometric/face_webauthn.js` (`randomChallenge`, around line 128).
-- **Evidence:** If `crypto.getRandomValues` is unavailable, challenge bytes are generated with `Math.random()`. The browser UI calls `FaceWebauthn.register()` directly, and the module locally generates the challenge; no server-side challenge issuance/consumption or server-side assertion verification was identified in the inspected Face UI/module flow. The test suite explicitly asserts the Math.random fallback.
-- **Impact:** WebAuthn requires the Relying Party to generate unpredictable challenges in a trusted environment and verify that the returned challenge matches. A browser-generated fallback is not a secure Relying Party challenge service. In a fully local/offline product, passkey possession may still be useful as a local gate, but it must not be represented as server-authenticated identity or a remotely verified second factor.
-- **Reachability caveat:** Secure-context browsers that expose WebAuthn normally also expose WebCrypto, so the Math.random branch may be difficult to reach in ordinary supported browsers. This does not remove the architectural concern about who generates and validates the challenge.
-- **Recommended direction:** Fail closed if CSPRNG is unavailable. Decide whether this feature is explicitly a local-device lock or a server-backed RP ceremony. For the latter, generate and store one-time challenges server-side and verify attestation/assertion signatures, origin, RP ID, challenge, and user presence/verification on the trusted backend. Update UI wording to match the actual security boundary.
+- **Priority:** Medium (security-boundary limitation); **confidence:** High.
+- **Affected path:** `Face_Biometric/face_webauthn.js` (`randomChallenge`).
+- **Evidence:** The challenge is generated in the browser module and the inspected Face UI flow did not establish server-side challenge issuance, consumption, or assertion verification. The prior `Math.random()` fallback has been removed in this branch; challenge generation now throws if `crypto.getRandomValues` is unavailable or fails, and tests assert fail-closed behavior.
+- **Impact:** The client-side challenge can support a local-device gate, but does not by itself establish a trusted server-side WebAuthn Relying Party ceremony or remotely verified identity.
+- **Recommended direction:** Preserve fail-closed CSPRNG behavior. Decide whether this feature is explicitly a local-device lock or a server-backed RP ceremony. For the latter, generate and store one-time challenges server-side and verify attestation/assertion signatures, origin, RP ID, challenge, and user presence/verification on the trusted backend. Keep UI wording aligned with the actual security boundary.
 - **Reference:** W3C WebAuthn Level 3 requires RP-generated randomized challenges in a trusted environment and challenge matching: <https://www.w3.org/TR/webauthn-3/>
-- **Validation:** Static inspection PASS; browser integration/reachability test NOT RUN.
+- **Validation:** Source/test changes staged; focused tests NOT RUN locally (no checked-out runtime). Audit-branch CI validation pending.
 
-### F-006 — Face encryption salt/IV and fuzzy-secret generation also have Math.random fallbacks
+### F-006 — Face encryption salts/IVs and fuzzy secrets now fail closed without CSPRNG
 
-- **Priority:** Medium (conditional); **confidence:** High for code path.
+- **Priority:** Remediation implemented in branch; residual design review remains; **confidence:** High.
 - **Affected paths:** `Face_Biometric/face_crypto.js` (`generateSalt`); `Face_Biometric/face_fuzzy.js` (`randomBytes`).
-- **Evidence:** Both use `Math.random()` if WebCrypto random values are unavailable. FaceCrypto uses the returned bytes for PBKDF2 salt and AES-GCM IV; FaceFuzzy uses random bytes for a secret. Voice crypto provides an internal contrasting pattern by failing closed when CSPRNG is unavailable.
-- **Impact:** Weak or repeated AES-GCM IVs can compromise confidentiality/authenticity; weak salts/secrets reduce the security of derived biometric material.
-- **Reachability caveat:** `deriveKey` also requires `crypto.subtle`, so the exact runtime condition for FaceCrypto's fallback needs testing; do not classify it as a universally reachable exploit.
-- **Recommended direction:** Require `crypto.getRandomValues` and fail closed. Validate lengths and envelope KDF parameters before expensive derivation; add tests for unavailable/throwing RNG and malformed envelope parameters.
-- **Validation:** Static inspection PASS; runtime fault-injection tests NOT RUN.
+- **Evidence:** The prior `Math.random()` fallbacks have been removed. Both functions now require `crypto.getRandomValues` and propagate RNG failures rather than silently downgrading. Tests have been changed to assert unavailable-RNG rejection and propagation of injected RNG errors.
+- **Impact:** This removes the insecure downgrade path for PBKDF2 salts, AES-GCM IVs, and fuzzy-secret bytes. It does not independently validate the broader biometric protection construction or key lifecycle.
+- **Recommended direction:** Keep the fail-closed behavior. Separately validate input lengths, envelope KDF parameters, key lifecycle, and the fuzzy-commitment construction before making production-grade biometric-protection claims.
+- **Validation:** Source/test changes staged; runtime fault-injection tests NOT RUN locally (no checked-out runtime). Audit-branch CI validation pending.
 
 ### F-007 — Tauri CSP permits inline style and script attributes
 
@@ -152,14 +150,13 @@ This register is a static review based on repository source/config and cited sta
 - **Recommended direction:** Add a documented per-command size ceiling before reading; pass already-read bytes through validation to avoid duplicate full-buffer allocations; add decoded image dimension/pixel ceilings and archive decompressed-size/entry-count limits. Keep overrides explicit and bounded.
 - **Validation:** Static inspection PASS; large-file stress tests and memory profiling NOT RUN.
 
-### F-012 — Tests explicitly preserve insecure CSPRNG fallback behavior
+### F-012 — Face RNG tests now enforce fail-closed behavior
 
-- **Priority:** Medium (security regression in test contract); **confidence:** High.
+- **Priority:** Remediation implemented in branch; **confidence:** High.
 - **Affected paths:** `cli/tests/face_webauthn_test.js`, `cli/tests/face_crypto_test.js`, `cli/tests/face_fuzzy_test.js`.
-- **Evidence:** Tests assert that Face WebAuthn challenge generation, FaceCrypto salt generation, and FaceFuzzy random-byte generation continue to work by falling back to `Math.random()` when WebCrypto is unavailable. This makes the unsafe fallback an expected behavior protected by regression tests.
-- **Impact:** A future security fix that fails closed would fail the current tests, encouraging retention of the insecure downgrade. Passing these tests does not demonstrate cryptographic randomness.
-- **Recommended direction:** Replace fallback assertions with tests that verify a clear error when a cryptographically secure RNG is unavailable; retain positive tests using WebCrypto; add fault-injection tests where `getRandomValues` throws.
-- **Validation:** Test-source inspection PASS; test execution NOT RUN.
+- **Evidence:** Tests no longer require a `Math.random()` downgrade. They now assert that unavailable WebCrypto causes a clear error and that exceptions thrown by `getRandomValues` propagate to the caller.
+- **Impact:** The regression contract now protects fail-closed behavior rather than preserving an insecure fallback.
+- **Validation:** Test changes staged; execution NOT RUN locally. Audit-branch CI validation pending.
 
 ### F-013 — Main web CSP broadly permits inline/eval/blob script execution
 

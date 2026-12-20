@@ -208,11 +208,22 @@ describe("FaceCrypto — fallback paths", () => {
     assert.ok(enc.cipher);
   });
 
-  it("generateSalt uses Math.random fallback without WebCrypto", () => {
+  it("generateSalt fails closed without WebCrypto randomness", () => {
     setCrypto(undefined);
     try {
-      const s = FaceCrypto.generateSalt(8);
-      assert.equal(s.length, 8);
+      assert.throws(
+        () => FaceCrypto.generateSalt(8),
+        /crypto\.getRandomValues.*required/i,
+      );
+    } finally {
+      setCrypto(realCrypto);
+    }
+  });
+
+  it("generateSalt propagates getRandomValues failures", () => {
+    setCrypto({ getRandomValues: () => { throw new Error("rng failure"); } });
+    try {
+      assert.throws(() => FaceCrypto.generateSalt(8), /rng failure/);
     } finally {
       setCrypto(realCrypto);
     }

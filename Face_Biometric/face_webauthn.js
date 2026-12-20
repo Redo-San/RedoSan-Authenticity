@@ -134,13 +134,14 @@ var FaceWebauthn = (function () {
       bytes = bytes || 32;
       buf = new Uint8Array(bytes);
       if (
-        typeof crypto !== "undefined" &&
-        typeof crypto.getRandomValues === "function"
+        typeof crypto === "undefined" ||
+        typeof crypto.getRandomValues !== "function"
       ) {
-        crypto.getRandomValues(buf);
-      } else {
-        for (var i = 0; i < bytes; i++) buf[i] = (Math.random() * 256) | 0;
+        throw new Error(
+          "Cryptographically secure randomness (crypto.getRandomValues) is required",
+        );
       }
+      crypto.getRandomValues(buf);
       return bytesToB64url(buf);
     },
 

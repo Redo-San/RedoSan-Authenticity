@@ -448,3 +448,14 @@ Before ending or pausing any session:
 - Rationale is consistent with the Gitleaks project's documented invalid-revision-range issue and reports recommending explicit base-branch fetch. References: https://github.com/gitleaks/gitleaks/issues/1306 and https://github.com/gitleaks/gitleaks-action/releases (v3 behavior unchanged).
 - The Markdownlint formatting corrections are already in the current branch; this batch does not create additional commits for those same changes. Markdownlint and Gitleaks have NOT yet been rerun against the resulting commit, so the repair remains pending CI confirmation.
 - Next: after this single batch commit triggers Actions, inspect the exact Gitleaks and Markdownlint job conclusions and logs. If the base fetch guard passes but Gitleaks still cannot resolve its computed first-commit parent, replace the action's implicit range with an explicit, verified range in a separately reviewed follow-up batch; do not mask the error.
+
+
+
+### 2026-12-20 — Face CSPRNG fail-closed remediation staged
+
+- Confirmed the three audited Face RNG downgrade paths: WebAuthn challenge generation, FaceCrypto salt/IV generation, and FaceFuzzy random-secret generation.
+- Removed each `Math.random()` fallback. The functions now require `crypto.getRandomValues`; missing capability raises a clear error and RNG exceptions are not swallowed.
+- Replaced fallback-acceptance tests with negative tests for unavailable WebCrypto and fault-injection tests for throwing `getRandomValues`.
+- Updated findings F-005, F-006, and F-012 to distinguish code remediation from the remaining local-only WebAuthn trust-boundary question.
+- Validation status: source/test changes staged; focused tests NOT RUN locally because this session has no checked-out working tree/runtime. The audit branch's current GitHub Actions matrix is still queued, so CI confirmation is pending. Do not mark these findings closed until the exact jobs pass.
+- No changes have been made to `main`; all changes are intended for the existing draft PR #674 in one batched commit.

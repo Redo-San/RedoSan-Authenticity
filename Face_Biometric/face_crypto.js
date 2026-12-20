@@ -87,11 +87,15 @@ FaceCrypto.generateSalt = function (n) {
   var bytes;
   n = n || 16;
   bytes = new Uint8Array(n);
-  if (typeof crypto !== "undefined" && crypto.getRandomValues) {
-    crypto.getRandomValues(bytes);
-  } else {
-    for (var i = 0; i < n; i++) bytes[i] = (Math.random() * 256) | 0;
+  if (
+    typeof crypto === "undefined" ||
+    typeof crypto.getRandomValues !== "function"
+  ) {
+    throw new Error(
+      "Cryptographically secure randomness (crypto.getRandomValues) is required",
+    );
   }
+  crypto.getRandomValues(bytes);
   return bytes;
 };
 

@@ -69,20 +69,16 @@
   }
 
   function randomBytes(n) {
-    var out, i;
-    out = new Uint8Array(n);
-    if (typeof crypto !== "undefined" && crypto.getRandomValues) {
-      crypto.getRandomValues(out);
-      /* c8 ignore next 6 — `crypto` is always `globalThis.crypto`, so this branch is unreachable */
-    } else if (
-      typeof globalThis !== "undefined" &&
-      globalThis.crypto &&
-      globalThis.crypto.getRandomValues
+    if (
+      typeof crypto === "undefined" ||
+      typeof crypto.getRandomValues !== "function"
     ) {
-      globalThis.crypto.getRandomValues(out);
-    } else {
-      for (i = 0; i < n; i++) out[i] = (Math.random() * 256) | 0;
+      throw new Error(
+        "Cryptographically secure randomness (crypto.getRandomValues) is required",
+      );
     }
+    var out = new Uint8Array(n);
+    crypto.getRandomValues(out);
     return out;
   }
 
