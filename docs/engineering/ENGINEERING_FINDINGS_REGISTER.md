@@ -1,7 +1,7 @@
 # RedoSan Authenticity — Preliminary Engineering Findings Register
 
-**Audit branch:** `engineering/comprehensive-audit-and-hardening`  
-**Baseline:** `main` at `22cb00968caf1deab4b3ed97167401ebdcf5876e`  
+**Audit branch:** `engineering/comprehensive-audit-and-hardening`
+**Baseline:** `main` at `22cb00968caf1deab4b3ed97167401ebdcf5876e`
 **Status:** Preliminary static review. Findings are evidence-led candidates, not a claim that every issue is exploitable. No application code has been modified as part of this audit.
 
 ## Severity and confidence conventions
@@ -13,6 +13,7 @@
 ## Prioritized findings
 
 ### F-001 — Browser and CLI ship a reusable C2PA test private key
+
 - **Priority:** High (authenticity/trust integrity); **confidence:** High.
 - **Affected paths:** `C2PA/c2pa.js`; `cli/commands/c2pa.js`.
 - **Evidence:** Browser signing imports a private PKCS#8 key embedded in shipped JavaScript. CLI signing uses a corresponding embedded private key and test certificate chain. The certificate text identifies the chain as test-only.
@@ -22,24 +23,27 @@
 - **Validation:** Static source inspection PASS; production credential and trust-list integration NOT RUN.
 
 ### F-002 — C2PA reader disables trust and post-read verification while UI presents positive status
+
 - **Priority:** High; **confidence:** High.
 - **Affected path:** `C2PA/c2pa.js` (reader call sites around lines 647 and 1689, subject to line drift).
 - **Evidence:** Reader options set `verifyTrust: false` and `verifyAfterReading: false`; the UI maps `validation_state === "ok"` to a positive “Verified” label.
 - **Impact:** Users may interpret a structural/read result as a trusted, validated provenance statement. C2PA distinguishes well-formed, valid, and trusted manifests; trust in a signer is a separate decision from parsing or signature presence.
 - **Recommended direction:** Define explicit states and wording for manifest presence, structural validity, signature/content-binding validity, credential trust, and provenance assertions. Enable standards-compliant verification with an intentional trust-anchor/offline policy; do not merely flip flags without testing all expected inputs.
-- **References:** C2PA 2.5 validator flow and validation states: https://spec.c2pa.org/specifications/specifications/2.5/specs/C2PA_Specification ; current c2pa-python verify settings note that disabling trust verification makes verification non-compliant: https://github.com/contentauth/c2pa-python/blob/main/docs/context-settings.md
+- **References:** C2PA 2.5 validator flow and validation states: <https://spec.c2pa.org/specifications/specifications/2.5/specs/C2PA_Specification> ; current c2pa-python verify settings note that disabling trust verification makes verification non-compliant: <https://github.com/contentauth/c2pa-python/blob/main/docs/context-settings.md>
 - **Validation:** Static options/UI inspection PASS; signed fixture matrix and trust-list integration NOT RUN.
 
 ### F-003 — CLI C2PA output appears to be a proprietary JSON signature container, not a C2PA Manifest Store
+
 - **Priority:** High (standards/product correctness); **confidence:** High for observed implementation, independent conformance result NOT RUN.
 - **Affected path:** `cli/commands/c2pa.js`.
 - **Evidence:** `genC2PAManifest()` constructs a custom JSON object with fields such as `version`, `generated_at`, `signature_info`, `credentials`, and `file`; the command signs JSON bytes and embeds the JSON in JPEG APP11 / PNG `caBX`. The reader parses this payload as JSON and verifies its custom signature with the embedded test certificate.
 - **Impact:** A container marker/chunk does not alone make the payload a C2PA Manifest Store. A user may be told they created or verified C2PA when the code has only generated/checked a project-specific structure.
 - **Recommended direction:** Use the maintained official C2PA SDK for manifest creation and validation, or rename/document this as a proprietary experimental format and avoid C2PA-conformance claims. Add independent c2patool/conformance-tool validation for fixtures.
-- **References:** C2PA 2.5 manifest packaging and validator requirements: https://spec.c2pa.org/specifications/specifications/2.5/specs/C2PA_Specification
+- **References:** C2PA 2.5 manifest packaging and validator requirements: <https://spec.c2pa.org/specifications/specifications/2.5/specs/C2PA_Specification>
 - **Validation:** Static source inspection PASS; independent validator/conformance-tool test NOT RUN.
 
 ### F-004 — Voice calibration artifact is a bootstrap, not a representative biometric evaluation
+
 - **Priority:** High (scientific validity); **confidence:** High.
 - **Affected paths:** `Voice_Biometric/calibration/calibration_manifest.json`; `Voice_Biometric/calibration/calibration_version.json`.
 - **Evidence:** Manifest records `nGenuine=2`, `nImpostor=1`, describes EER/minDCF as degenerate, and says the labelled dev set has not shipped. Version metadata identifies a bootstrap generation and a future regeneration workflow.
@@ -48,16 +52,18 @@
 - **Validation:** Artifact review PASS; representative benchmark NOT RUN.
 
 ### F-005 — Face WebAuthn challenge generator has a non-CSPRNG fallback
+
 - **Priority:** Medium (conditional); **confidence:** High for code path, low-to-medium for reachability in real WebAuthn-capable browsers.
 - **Affected path:** `Face_Biometric/face_webauthn.js` (`randomChallenge`, around line 128).
 - **Evidence:** If `crypto.getRandomValues` is unavailable, challenge bytes are generated with `Math.random()`. The browser UI calls `FaceWebauthn.register()` directly, and the module locally generates the challenge; no server-side challenge issuance/consumption or server-side assertion verification was identified in the inspected Face UI/module flow. The test suite explicitly asserts the Math.random fallback.
 - **Impact:** WebAuthn requires the Relying Party to generate unpredictable challenges in a trusted environment and verify that the returned challenge matches. A browser-generated fallback is not a secure Relying Party challenge service. In a fully local/offline product, passkey possession may still be useful as a local gate, but it must not be represented as server-authenticated identity or a remotely verified second factor.
 - **Reachability caveat:** Secure-context browsers that expose WebAuthn normally also expose WebCrypto, so the Math.random branch may be difficult to reach in ordinary supported browsers. This does not remove the architectural concern about who generates and validates the challenge.
 - **Recommended direction:** Fail closed if CSPRNG is unavailable. Decide whether this feature is explicitly a local-device lock or a server-backed RP ceremony. For the latter, generate and store one-time challenges server-side and verify attestation/assertion signatures, origin, RP ID, challenge, and user presence/verification on the trusted backend. Update UI wording to match the actual security boundary.
-- **Reference:** W3C WebAuthn Level 3 requires RP-generated randomized challenges in a trusted environment and challenge matching: https://www.w3.org/TR/webauthn-3/
+- **Reference:** W3C WebAuthn Level 3 requires RP-generated randomized challenges in a trusted environment and challenge matching: <https://www.w3.org/TR/webauthn-3/>
 - **Validation:** Static inspection PASS; browser integration/reachability test NOT RUN.
 
 ### F-006 — Face encryption salt/IV and fuzzy-secret generation also have Math.random fallbacks
+
 - **Priority:** Medium (conditional); **confidence:** High for code path.
 - **Affected paths:** `Face_Biometric/face_crypto.js` (`generateSalt`); `Face_Biometric/face_fuzzy.js` (`randomBytes`).
 - **Evidence:** Both use `Math.random()` if WebCrypto random values are unavailable. FaceCrypto uses the returned bytes for PBKDF2 salt and AES-GCM IV; FaceFuzzy uses random bytes for a secret. Voice crypto provides an internal contrasting pattern by failing closed when CSPRNG is unavailable.
@@ -67,6 +73,7 @@
 - **Validation:** Static inspection PASS; runtime fault-injection tests NOT RUN.
 
 ### F-007 — Tauri CSP permits inline style and script attributes
+
 - **Priority:** Low / defense-in-depth pending source-to-sink proof; **confidence:** High for configuration.
 - **Affected path:** `src-tauri/tauri.conf.json`.
 - **Evidence:** CSP includes `style-src 'unsafe-inline'`, `style-src-attr 'unsafe-inline'`, and `script-src-attr 'unsafe-inline'`.
@@ -75,6 +82,7 @@
 - **Validation:** Config inspection PASS; CSP compatibility and injection tests NOT RUN.
 
 ### F-008 — CI E2E tests do not run on pull_request events
+
 - **Priority:** Medium (quality gate); **confidence:** High.
 - **Affected path:** `.github/workflows/ci.yml`.
 - **Evidence:** E2E job is gated to push events; Playwright browser installation failure is swallowed with an echo fallback.
@@ -83,6 +91,7 @@
 - **Validation:** Workflow static inspection PASS; workflow execution on this audit branch NOT RUN.
 
 ### F-009 — Desktop CI does not establish a full Tauri binary build
+
 - **Priority:** Medium (release assurance); **confidence:** High from project docs/workflow review.
 - **Affected paths:** `CONTRIBUTING.md`, Tauri-related workflows.
 - **Evidence:** Current documented CI checks desktop asset preparation rather than building the native binary; release workflows need separate confirmation.
@@ -126,6 +135,7 @@
 This register is a static review based on repository source/config and cited standards. It is not a penetration test, formal cryptographic review, C2PA certification, or scientific biometric validation. Any unrun item remains unverified.
 
 ### F-010 — Face passkey enrollment can report protection even when template sealing fails or is unavailable
+
 - **Priority:** High (security-state accuracy); **confidence:** High for the UI control flow.
 - **Affected paths:** `Face_Biometric/face_ui.js` (`handlePasskeyRegister`, around lines 628–695); `Face_Biometric/face_registry.js` (`_sealFace`, `sealAllPlaintext`).
 - **Evidence:** UI explicitly falls back to storing the passkey credential reference in plaintext if PRF is unavailable or PRF encryption fails. It also catches errors from `sealAllPlaintext()`, logs that automatic template encryption was skipped, then continues to display “Passkey saved — this registry is now protected by a second factor.” Registry `_sealFace()` intentionally returns plaintext fields when no vault key is present.
@@ -134,6 +144,7 @@ This register is a static review based on repository source/config and cited sta
 - **Validation:** Static control-flow inspection PASS; IndexedDB fault-injection and browser persistence/reload tests NOT RUN.
 
 ### F-011 — CLI validation reads entire files without an explicit size ceiling in the shared validator
+
 - **Priority:** Medium (resource exhaustion; context-dependent); **confidence:** High for inspected function.
 - **Affected path:** `cli/utils.js` (`validateFile`).
 - **Evidence:** `validateFile()` first reads a 64-byte prefix only for extensionless dangerous-magic detection, but then unconditionally executes `fs.readFileSync(absPath)` to load the entire file for magic/content/structure checks. The shared validator itself has no file-size ceiling. Browser upload validation separately rejects files above 200 MiB in `Style/shared_validation.js`.
@@ -142,6 +153,7 @@ This register is a static review based on repository source/config and cited sta
 - **Validation:** Static inspection PASS; large-file stress tests and memory profiling NOT RUN.
 
 ### F-012 — Tests explicitly preserve insecure CSPRNG fallback behavior
+
 - **Priority:** Medium (security regression in test contract); **confidence:** High.
 - **Affected paths:** `cli/tests/face_webauthn_test.js`, `cli/tests/face_crypto_test.js`, `cli/tests/face_fuzzy_test.js`.
 - **Evidence:** Tests assert that Face WebAuthn challenge generation, FaceCrypto salt generation, and FaceFuzzy random-byte generation continue to work by falling back to `Math.random()` when WebCrypto is unavailable. This makes the unsafe fallback an expected behavior protected by regression tests.
@@ -150,6 +162,7 @@ This register is a static review based on repository source/config and cited sta
 - **Validation:** Test-source inspection PASS; test execution NOT RUN.
 
 ### F-013 — Main web CSP broadly permits inline/eval/blob script execution
+
 - **Priority:** Medium (defense-in-depth); **confidence:** High for policy configuration.
 - **Affected path:** `index.html` CSP meta policy; also review Tauri `src-tauri/tauri.conf.json` policy.
 - **Evidence:** Main web policy includes `'unsafe-inline'`, `'unsafe-eval'`, and `blob:` in `script-src`, alongside third-party script hosts. Tauri policy separately permits inline style and script attributes.
@@ -158,12 +171,14 @@ This register is a static review based on repository source/config and cited sta
 - **Validation:** Static policy inspection PASS; CSP violation reporting and runtime compatibility tests NOT RUN.
 
 ## DOM source-to-sink review — current conclusion
+
 - Reviewed representative `innerHTML` sinks in `Forensic/forensic.js`, `Style/search.js`, `Style/simplified_helpers.js`, `Watermark/watermark.js`, `C2PA/c2pa.js`, `Style/simplified_renderers.js`, and `Style/i18n.js`.
 - Positive controls: Forensic filenames/signals are escaped; search query/title/snippet/page attributes are escaped; simple upload filenames are escaped; extracted watermark file contents are escaped before being placed inside `<pre>`; C2PA manifest/assertion/action/ingredient values are generally escaped and icon URLs are filtered; i18n uses `textContent` for ordinary translation keys and a constrained sanitizer for four rich-text keys.
 - No directly exploitable DOM XSS was confirmed in these reviewed code paths. This is not a whole-repository proof: the custom i18n sanitizer is not a general-purpose HTML sanitizer and should only process trusted, repository-shipped translation strings. Do not reuse it for user-supplied or remotely sourced HTML.
 - MPA router fetches page HTML from its route URL, validates page names against a restricted identifier pattern, and swaps a parsed page section. Full origin/path normalization and script/style URL allowlisting remain part of the unfinished review.
 
 ### F-014 — VoiceEngine calls asynchronous template protection synchronously and omits its required secret
+
 - **Priority:** High (core VoiceEngine registration/verification correctness); **confidence:** High.
 - **Affected paths:** `Voice_Biometric/voice_engine.js` (`register` around lines 550–560; `verifyAgainstRegistry` around lines 660–670); `Voice_Biometric/voice_template_protection.js`.
 - **Evidence:** The production `VoiceTemplateProtection.generate(descriptor, secret, opts)` is declared `async` and rejects when the required non-empty `secret` argument is absent. VoiceEngine calls `this._templateProtection.generate(emb)` in both registration and verification without `await` and without the required secret. It then reads `.code`, `.bits`, and other properties from the returned Promise as if it were a synchronous result.
@@ -173,6 +188,7 @@ This register is a static review based on repository source/config and cited sta
 - **Validation:** Direct source contract comparison PASS; runtime integration reproduction NOT RUN.
 
 ### F-015 — Voice template protection exposes a fast offline secret verifier and uses a non-cryptographic PRNG for keyed projections
+
 - **Priority:** Medium / High pending secret entropy and threat model; **confidence:** High for implementation.
 - **Affected paths:** `Voice_Biometric/voice_template_protection.js`; `Voice_Biometric/voice_registry.js`; `Voice_Biometric/voice_ui.js`.
 - **Evidence:** `keyFingerprint(secret, salt)` stores `SHA-256(secret + ":" + salt)` directly in each IndexedDB template row. This is a fast, unsalted-per-user (default constant salt) verifier that permits offline guessing if the secret is low entropy. The transform derives a 128-bit seed via HKDF but expands projection signs with Xorshift128, a non-cryptographic PRNG. The UI currently generates a 16-character token with Math.random fallback and keeps it only in a module variable; VoiceEngine does not expose a secret provider.
@@ -181,6 +197,7 @@ This register is a static review based on repository source/config and cited sta
 - **Validation:** Static implementation review PASS; offline-guessing proof-of-concept, cryptanalysis, and formal biometric template-protection review NOT RUN.
 
 ### F-016 — Voice anti-spoof model SHA-256 metadata is not enforced by default
+
 - **Priority:** High (anti-spoof supply-chain integrity); **confidence:** High.
 - **Affected path:** `Voice_Biometric/voice_antispoof.js`.
 - **Evidence:** The `MODELS` registry defines a SHA-256 digest for each Hugging Face model artifact. In `load()`, however, `expected` is initialized only as `options.modelSha256 || null`, rather than falling back to `model.sha256`. The integrity check runs only when `expected` is truthy. The default model URLs resolve from mutable `main` branches.
@@ -189,6 +206,7 @@ This register is a static review based on repository source/config and cited sta
 - **Validation:** Static dataflow inspection PASS; tampered-model runtime test NOT RUN.
 
 ### F-017 — Face model assets are fetched from a pinned package CDN path without per-file digest verification
+
 - **Priority:** Medium (supply-chain hardening); **confidence:** High for observed loading configuration.
 - **Affected path:** `Face_Biometric/face_engine.js`.
 - **Evidence:** The default model base path is jsDelivr `@vladmandic/human@3.3.6/models/`; local Tauri assets are probed first, but no SHA-256 manifest or per-model digest verification is implemented in the FaceEngine loader.
@@ -197,6 +215,7 @@ This register is a static review based on repository source/config and cited sta
 - **Validation:** Static loader inspection PASS; model asset inventory/hash verification NOT RUN.
 
 ### F-018 — Per-consent retention duration is recorded but ignored by automatic purge
+
 - **Priority:** Medium / High (privacy lifecycle); **confidence:** High.
 - **Affected path:** `Voice_Biometric/voice_registry.js`.
 - **Evidence:** `grantConsent(label, purpose, opts)` persists `row.retention = opts.retentionMs || VoiceRegistry.RETENTION_MS`. The automatic `_purgeExpired()` computes one global cutoff using `VoiceRegistry.RETENTION_MS` and never reads the consent row or its `retention` value.
@@ -205,6 +224,7 @@ This register is a static review based on repository source/config and cited sta
 - **Validation:** Static control/dataflow inspection PASS; fake-clock retention integration tests NOT RUN.
 
 ### F-019 — Voice consent withdrawal and retention purge delete templates one-by-one without an atomic erasure transaction
+
 - **Priority:** Medium (privacy deletion reliability); **confidence:** High.
 - **Affected path:** `Voice_Biometric/voice_registry.js`.
 - **Evidence:** `withdrawConsent()` marks the consent row withdrawn, then obtains templates and deletes each in a separate operation. `_purgeExpired()` similarly removes entries individually and catches failures to continue. A failure partway through can leave some templates persisted after consent is withdrawn or after a purge pass.
@@ -213,6 +233,7 @@ This register is a static review based on repository source/config and cited sta
 - **Validation:** Static control-flow inspection PASS; IndexedDB failure-injection and postcondition tests NOT RUN.
 
 ### F-020 — Face consent withdrawal reports successful deletion even when registry erasure fails
+
 - **Priority:** High (privacy deletion assurance); **confidence:** High.
 - **Affected path:** `Face_Biometric/face_ui.js` (`handleFaceConsentWithdraw`, around lines 1280–1320).
 - **Evidence:** The handler clears the session consent record, calls `faceRegistry.clear()` inside a try/catch, and silently ignores any registry error. It then unconditionally displays “Consent withdrawn — stored biometric data deleted.” and re-renders the registry.
@@ -220,8 +241,8 @@ This register is a static review based on repository source/config and cited sta
 - **Recommended direction:** Treat consent withdrawal and erasure as separate states; never display “deleted” until a postcondition check confirms the registry and metadata stores are empty. If deletion fails, keep collection disabled, show an explicit incomplete-erasure warning, persist a retry/tombstone where possible, and provide a retry action.
 - **Validation:** Static caller inspection PASS; IndexedDB failure-injection and postcondition tests NOT RUN.
 
-
 ### F-021 — Face biometric backup defaults to exporting raw descriptors in plaintext
+
 - **Priority:** High (biometric confidentiality); **confidence:** High.
 - **Affected paths:** `Face_Biometric/face_registry.js` (`exportBackup`); `Face_Biometric/face_ui.js` (`handleFaceBackup`).
 - **Evidence:** `handleFaceBackup()` reads the passphrase field but treats an empty value as `null`, then calls `exportBackup(null)`. In that mode, unencrypted registry rows are serialized with `label`, the numeric face `descriptor`, metadata, embedding version, and DID in cleartext. When a PRF-protected row is currently unlocked, the export path decrypts it and also writes the plaintext descriptor into the backup. The UI labels this operation “Backup exported” without a clear warning that the resulting file contains biometric templates unencrypted. The existing registry test explicitly expects plaintext export and checks the descriptor label.
@@ -230,6 +251,7 @@ This register is a static review based on repository source/config and cited sta
 - **Validation:** Static export/UI dataflow review PASS; user-flow confirmation and backup leakage tests NOT RUN.
 
 ### F-022 — Face restore clears the existing registry before validating/decrypting the replacement backup
+
 - **Priority:** High (data-loss / restore integrity); **confidence:** High.
 - **Affected path:** `Face_Biometric/face_registry.js` (`importBackup`).
 - **Evidence:** The method validates only the top-level backup type and that `entries` is an array, normalizes the mode, then immediately calls `this._store.clear()` when mode is `replace`. It decrypts and imports entries only after that destructive clear, one entry at a time. A wrong passphrase, unsupported encryption envelope, malformed later entry, or storage failure can therefore occur after the user's current registry has already been erased; an error can also leave only a prefix of the backup imported. The current tests prove successful replace behavior but do not assert preservation of the original registry when replacement import fails.
@@ -238,6 +260,7 @@ This register is a static review based on repository source/config and cited sta
 - **Validation:** Static control-flow inspection PASS; destructive-failure reproduction and IndexedDB transaction/fault-injection tests NOT RUN.
 
 ### F-023 — Face backup restore has no explicit input-size, entry-count, or descriptor-length limits
+
 - **Priority:** Medium (local resource exhaustion / robustness); **confidence:** High.
 - **Affected paths:** `Face_Biometric/face_ui.js` (`handleFaceRestore`); `Face_Biometric/face_registry.js` (`importBackup`).
 - **Evidence:** The UI reads the selected file fully with `file.text()` and parses it with `JSON.parse()` without checking `file.size`. The registry accepts any-length `entries` array and converts each supplied `descriptor` array to a `Float32Array` without a maximum element count or validation of finite numeric values and expected embedding dimensions. There is no explicit backup-format version check beyond the type marker.
@@ -245,8 +268,8 @@ This register is a static review based on repository source/config and cited sta
 - **Recommended direction:** Enforce a conservative file-size ceiling before reading; validate the exact supported version; cap entries and descriptor dimensions; require finite numeric values and expected embedding-version/dimension pairs; reject the whole backup before mutation if any entry fails. Add boundary and malformed-input tests.
 - **Validation:** Static import-path inspection PASS; large-file stress, malformed-vector, and browser memory tests NOT RUN.
 
-
 ### F-024 — C2PA verification UI treats validation with certificate trust disabled as a positive “Verified” result
+
 - **Priority:** High (provenance trust semantics); **confidence:** High.
 - **Affected path:** `C2PA/c2pa.js` (`window.handleC2paVerify`, and the read path).
 - **Evidence:** Both reader construction paths pass `verify: { verifyTrust: false, verifyAfterReading: false }`. In the verification UI, `manifestStore.validation_state` values `ok` and `Trusted` are both mapped to positive/green status, with `ok` displayed as “Verified”. The `verifyTrust:false` option explicitly disables certificate-chain trust verification, and the signer implementation itself documents that it supplies only the leaf test certificate because the root chain is unavailable. Therefore an `ok` result from this configured reader must not be presented as evidence that the signer certificate chains to a trusted identity. The read path also sets an internal `__testCert` marker after reading.
@@ -254,16 +277,17 @@ This register is a static review based on repository source/config and cited sta
 - **Recommended direction:** Expose separate machine-readable outcomes for manifest parse, hard-binding/asset integrity, signature validity, certificate-chain trust, and signer identity. When trust verification is disabled or unavailable, display an explicit “signature/integrity checked; signer identity not trusted/verified” state and never use the positive Trusted presentation. Make trust policy an explicit verifier configuration with documented trust anchors and revocation/validity handling. Add fixtures for valid signature with untrusted certificate, trusted chain, invalid signature, and modified asset.
 - **Validation:** Static configuration-to-UI dataflow review PASS; independent official C2PA verifier interoperability and trust-chain fixtures NOT RUN.
 
-
 ### F-025 — CLI `c2pa sign` emits a proprietary JSON envelope rather than a C2PA Manifest Store
+
 - **Priority:** Critical (format interoperability / product claim accuracy); **confidence:** High.
 - **Affected path:** `cli/commands/c2pa.js` (`genC2PAManifest`, `doSign`, `embedC2PAJPEG`, `embedC2PAPNG`, `doRead`, `doVerify`).
-- **Evidence:** `genC2PAManifest()` constructs a custom JSON object (`version`, `generated_at`, `format`, `claim_generator`, `signature_info`, `assertions`, `credentials`, `file`). `doSign()` signs the pretty-printed JSON serialization using a raw ECDSA signature and appends a JSON `signature` property. The output is embedded directly as a JSON payload in a JPEG APP11 segment or PNG `caBX` chunk. This code path does not construct the C2PA JUMBF Manifest Store, a CBOR claim, a CBOR COSE_Sign1 claim signature, or a standards-defined hard-binding assertion. The corresponding CLI tests parse the payload as JSON and assert custom fields; they do not exercise an independent C2PA reader. The current C2PA specification requires a Manifest containing a claim, assertion store and claim signature; the claim is CBOR-encoded, its signature uses COSE_Sign1, and a standard manifest includes a hard binding to the asset (see official specification: https://spec.c2pa.org/specifications/specifications/2.5/specs/C2PA_Specification.html and https://spec.c2pa.org/specifications/specifications/2.5/specs/ContentCredentials.html).
+- **Evidence:** `genC2PAManifest()` constructs a custom JSON object (`version`, `generated_at`, `format`, `claim_generator`, `signature_info`, `assertions`, `credentials`, `file`). `doSign()` signs the pretty-printed JSON serialization using a raw ECDSA signature and appends a JSON `signature` property. The output is embedded directly as a JSON payload in a JPEG APP11 segment or PNG `caBX` chunk. This code path does not construct the C2PA JUMBF Manifest Store, a CBOR claim, a CBOR COSE_Sign1 claim signature, or a standards-defined hard-binding assertion. The corresponding CLI tests parse the payload as JSON and assert custom fields; they do not exercise an independent C2PA reader. The current C2PA specification requires a Manifest containing a claim, assertion store and claim signature; the claim is CBOR-encoded, its signature uses COSE_Sign1, and a standard manifest includes a hard binding to the asset (see official specification: <https://spec.c2pa.org/specifications/specifications/2.5/specs/C2PA_Specification.html> and <https://spec.c2pa.org/specifications/specifications/2.5/specs/ContentCredentials.html>).
 - **Impact:** CLI-generated files may be readable by this project's custom parser but are not demonstrated to be C2PA-conformant or interoperable with independent C2PA validators. Users may mistake a proprietary signed metadata envelope for standards-compliant Content Credentials.
 - **Recommended direction:** Replace the custom CLI serializer/container writer with the same supported official C2PA SDK used by the browser/desktop path (or another independently validated implementation). If the custom format is intentionally retained, rename and label it as a proprietary signed provenance envelope and do not advertise it as C2PA. Add interoperability tests using an official C2PA verifier and known-good external fixtures.
 - **Validation:** Static implementation-vs-spec comparison PASS; official C2PA verifier interoperability test NOT RUN.
 
 ### F-026 — CLI C2PA signature verification serializes signed data differently from signing
+
 - **Priority:** High (verification correctness); **confidence:** High.
 - **Affected path:** `cli/commands/c2pa.js` (`doSign`, `doVerify`).
 - **Evidence:** `doSign()` computes `manifestJson = JSON.stringify(manifest, null, 2)` and signs those pretty-printed bytes before adding the signature field. `doVerify()` removes the signature field but calls `JSON.stringify(manifestWithoutSig)` without the indentation argument, producing compact JSON bytes. JSON serialization is byte-sensitive for digital signatures; the two byte sequences differ, so the verifier is not verifying the same payload that the signer signed. Existing CLI tests verify that a signature field exists and test container/JSON parsing, but the reviewed tests do not establish a successful signature round trip or detect this serialization mismatch.
@@ -271,17 +295,17 @@ This register is a static review based on repository source/config and cited sta
 - **Recommended direction:** Prefer removing the custom signer/verifier and using the official C2PA SDK. If a proprietary envelope remains, define one canonical byte representation and use the exact same serialized bytes for signing and verification; add tests for successful round-trip, one-byte tampering, reordered keys, whitespace normalization, and invalid signatures.
 - **Validation:** Static signing/verifying serialization comparison PASS; executable round-trip reproduction NOT RUN.
 
-
 ### F-027 — OpenTimestamps CLI verification accepts a bare hash receipt as a successful timestamp proof
+
 - **Priority:** Critical (false proof verification); **confidence:** High.
 - **Affected path:** `cli/commands/timestamp.js` (`otsParse`, `runVerify`, `otsBuildDetached`).
 - **Evidence:** `otsBuildDetached()` creates an `.ots` byte sequence containing only the OpenTimestamps header, version, SHA-256 tag, and 32-byte file hash; this is the intentional incomplete fallback when both calendar aggregators are unreachable. `otsParse()` reads and returns only those header fields and the hash, without parsing or validating any commitment operations or attestations. `runVerify()` compares the current file hash to that stored hash and, if equal, prints “Verified!” and “The file has NOT changed since the timestamp was created.” It does not establish that the receipt contains a pending calendar attestation, a Bitcoin block-header attestation, or any timestamp anchor. Consequently, a detached/incomplete receipt—or a syntactically bare header/hash with no timestamp attestation—can pass the command's positive verification path. The existing test `should create an incomplete .ots when aggregator unreachable` tests creation, not that verification rejects an unanchored receipt.
 - **Impact:** The CLI can claim that a file's existence was timestamped when it has only confirmed that the file hash matches a value copied into the receipt. This is a false assurance about temporal existence and materially undermines evidence reports.
-- **Recommended direction:** Replace the custom parser/verifier with the maintained OpenTimestamps client/library. Distinguish `hash_matches`, `pending_calendar_attestation`, and `verified_blockchain_attestation` as separate states. Never emit a successful timestamp verification without validating the complete commitment path and an accepted attestation; if only a pending calendar promise is present, report “pending/incomplete” rather than “verified.” Add tests for bare header/hash, pending-only, malformed operations, valid complete proof, wrong file hash, and unavailable calendar/node cases. Official protocol/client guidance describes incomplete receipts as requiring calendar-assisted upgrade and successful proof verification as an attestation to a Bitcoin block: https://github.com/opentimestamps/opentimestamps-client/blob/master/README.md.
+- **Recommended direction:** Replace the custom parser/verifier with the maintained OpenTimestamps client/library. Distinguish `hash_matches`, `pending_calendar_attestation`, and `verified_blockchain_attestation` as separate states. Never emit a successful timestamp verification without validating the complete commitment path and an accepted attestation; if only a pending calendar promise is present, report “pending/incomplete” rather than “verified.” Add tests for bare header/hash, pending-only, malformed operations, valid complete proof, wrong file hash, and unavailable calendar/node cases. Official protocol/client guidance describes incomplete receipts as requiring calendar-assisted upgrade and successful proof verification as an attestation to a Bitcoin block: <https://github.com/opentimestamps/opentimestamps-client/blob/master/README.md.>
 - **Validation:** Static parser-to-success-path review PASS; executable forged-receipt reproduction and interoperability tests NOT RUN.
 
-
 ### F-028 — CLI DID generation writes the private signing key to an unprotected plaintext file
+
 - **Priority:** Critical (private-key confidentiality / identity compromise); **confidence:** High.
 - **Affected path:** `cli/commands/did.js` (`runDid("generate")`, lines 60–73).
 - **Evidence:** The generator serializes both `publicKey` and the PKCS#8 PEM `privateKey` into the same JSON object and writes it with `fs.writeFileSync(outPath, JSON.stringify(...))`. The default output is `did-identity.json` in the current working directory. No encryption, passphrase, OS key store, restrictive file mode, or explicit confirmation is applied. On POSIX, the default file creation mode is subject to the process umask (commonly resulting in group/world-readable permissions such as 0644); Windows ACL inheritance is likewise not explicitly hardened. The CLI later loads this plaintext private key from the same JSON file to sign content.
@@ -290,15 +314,16 @@ This register is a static review based on repository source/config and cited sta
 - **Validation:** Static generation-to-persistence and signing-load dataflow review PASS; executable permission/ACL checks on Linux and Windows NOT RUN.
 
 ### F-029 — CLI DID generator emits an invalid `did:key` identifier derived from truncated PEM text
+
 - **Priority:** High (identity interoperability / invalid cryptographic identifier); **confidence:** High.
 - **Affected path:** `cli/commands/did.js` (`runDid("generate")`, lines 55–59).
-- **Evidence:** The code passes the PEM-encoded SPKI public-key string to `Buffer.from(keyPair.publicKey)`, Base64URL-encodes those PEM text bytes, truncates the result to 32 characters, and prefixes it with `did:key:z`. Under the did:key method, the identifier must encode the Multicodec key-type prefix followed by the raw public-key bytes, using a Multibase encoding (the `z` prefix denotes base58btc; base64url uses `u`). Truncating an encoding of PEM text does not preserve the public key, multicodec, or valid multibase payload. The generated identifier therefore cannot reliably resolve to the generated key and is not a conformant did:key identifier. The DID method specification describes the required construction and provides interoperable examples: https://w3c-ccg.github.io/did-key-spec/.
+- **Evidence:** The code passes the PEM-encoded SPKI public-key string to `Buffer.from(keyPair.publicKey)`, Base64URL-encodes those PEM text bytes, truncates the result to 32 characters, and prefixes it with `did:key:z`. Under the did:key method, the identifier must encode the Multicodec key-type prefix followed by the raw public-key bytes, using a Multibase encoding (the `z` prefix denotes base58btc; base64url uses `u`). Truncating an encoding of PEM text does not preserve the public key, multicodec, or valid multibase payload. The generated identifier therefore cannot reliably resolve to the generated key and is not a conformant did:key identifier. The DID method specification describes the required construction and provides interoperable examples: <https://w3c-ccg.github.io/did-key-spec/.>
 - **Impact:** The CLI can label signatures with an identifier that does not represent the public key used to produce them. Independent DID resolvers and verifiers cannot derive the intended verification key from this identifier, undermining identity attribution and interoperability.
 - **Recommended direction:** Derive the raw public key bytes for each supported algorithm, prepend the correct Multicodec varint, and encode the complete byte sequence with a supported Multibase encoding. Use a maintained DID/key encoding implementation where practical. Add round-trip tests against independent did:key resolvers for Ed25519 and P-256 (and explicitly reject RSA if the selected did:key profile does not support it); assert that resolving the DID yields the exact generated public key and that signatures verify using the resolved key.
 - **Validation:** Static encoding-path comparison against the did:key method specification PASS; independent resolver interoperability and generated-key round-trip tests NOT RUN.
 
-
 ### F-030 — CLI forensic output is not cryptographically bound to the analyzed source file or analysis configuration
+
 - **Priority:** High (evidence traceability / reproducibility); **confidence:** High.
 - **Affected path:** `cli/commands/forensic.js` (`analyzeForensicFile`, returned result object, lines 65–127).
 - **Evidence:** The analyzer reads the complete source bytes and computes ELA, noise, copy-move, metadata, and a combined risk score, but its returned JSON includes only the source basename, byte size, MIME-like type, image dimensions, scores, and signal details. It does not include a cryptographic digest of the exact input bytes, analysis timestamp, CLI/tool version, algorithm/configuration identifiers, or a stable report schema/version. The `--json --output` path serializes this object through `outputResult`, which writes the provided string without adding provenance fields. The adjacent metadata command independently computes SHA-256, demonstrating that a digest is already part of the CLI's evidence vocabulary, but the forensic report does not carry it.
@@ -306,8 +331,8 @@ This register is a static review based on repository source/config and cited sta
 - **Recommended direction:** Add a versioned report envelope containing SHA-256 (or stronger approved digest) of the exact analyzed bytes, acquisition/analysis timestamps with UTC semantics, tool/package version, analyzer version, configuration/threshold identifiers, and explicit limitations. Keep source identity separate from user-supplied filename. Add tests proving the digest matches the input bytes, changes on any byte mutation, and is preserved in both JSON and saved report output. For stronger evidence packages, sign the canonical report envelope and reference the original asset digest.
 - **Validation:** Static result-construction/output-path review PASS; deterministic report round-trip and independent recomputation tests NOT RUN.
 
-
 ### F-031 — Shared CLI output helper overwrites destination files non-atomically without an explicit clobber policy
+
 - **Priority:** Medium (evidence/artifact integrity and accidental data loss); **confidence:** High.
 - **Affected path:** `cli/utils.js` (`outputResult`, `writeFileText`, and related direct output writers).
 - **Evidence:** `outputResult(text, opts)` resolves `opts.output` and calls `fs.writeFileSync(path.resolve(opts.output), ...)` directly. It does not check whether the destination already exists, require an explicit overwrite flag, use exclusive creation, write to a temporary file followed by an atomic rename, or preserve the previous artifact if the write fails after truncation. The shared helper is used by multiple CLI commands, so this behavior is not isolated to one report type. The timestamp command independently writes generated proof bytes with `fs.writeFileSync(outputPath, ...)`, also without an overwrite policy or atomic replacement.
