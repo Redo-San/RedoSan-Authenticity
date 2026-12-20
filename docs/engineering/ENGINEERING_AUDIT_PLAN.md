@@ -559,7 +559,6 @@ Before ending or pausing any session:
 
 - The first ESLint correction used `toReversed()` on a Node Buffer digest; Node returns a plain Uint8Array from that method, whose `toString("hex")` is not hexadecimal. Node 26's raw-header integration test exposed this. The CLI now explicitly wraps the non-mutating reversed bytes in `Buffer.from(...)` before hex encoding. This preserves the non-mutating rule and the exact Bitcoin display-hash representation; fresh Actions validation is required.
 
-
 ### 2026-12-20 — Final unresolved review-thread cleanup
 
 - Rechecked PR #674 at head `33e1596a6e8eddd9593ff31c73777d34baebab4f`; all 44 reported pull-request checks were completed successfully, but five inline review threads remained unresolved.
