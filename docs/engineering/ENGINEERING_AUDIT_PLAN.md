@@ -366,3 +366,11 @@ Before ending or pausing any session:
 - Important distinction for remediation: do not label cancelled/queued runs as failed. Continue tracking every completed `failure`/ `timed_out`/ `action_required` result by head SHA and workflow, inspect its job logs, and fix only reproducible causes on the audit branch. Re-run checks after fixes and record the exact new head SHA.
 - No workflow was rerun, no application code changed, and no changes were made to `main`.
 - Next action: continue the CLI evidence-boundary audit (report serialization, output path handling, overwrite/partial-write behavior, and report provenance), then append any substantiated findings and the per-commit Actions failure ledger. The current Actions backlog is still queued, so baseline CI remains NOT RUN/INCOMPLETE.
+
+
+### 2026-12-20 — CLI DID key custody and identifier review
+- Reviewed `cli/commands/did.js` and the current CLI tests. Added F-028 (private PKCS#8 key is serialized in plaintext to the default `did-identity.json`, without encryption or restrictive file creation policy) and F-029 (the purported `did:key:z...` value is produced by truncating Base64URL-encoded PEM text rather than Multicodec(raw public key) + Multibase encoding).
+- F-029 was checked against the W3C Community Group did:key method specification, which defines the identifier as a Multibase encoding of the Multicodec public-key type plus raw public-key bytes: https://w3c-ccg.github.io/did-key-spec/.
+- These findings affect a core identity workflow. Do not remediate only the display string: key custody and DID derivation must be corrected together, with tests that resolve the DID independently and verify signatures using the resolved public key. RSA support requires an explicit profile/interop decision rather than assuming every generated key type is valid for did:key.
+- No application code or tests were changed or executed in this review step. No Actions reruns were initiated; this remains a static audit finding set.
+- Next: continue examining CLI evidence report generation/provenance and output persistence. Record any additional finding only when the complete dataflow and user-visible claim are substantiated; then refresh the PR Actions ledger and triage any completed failing job logs.
