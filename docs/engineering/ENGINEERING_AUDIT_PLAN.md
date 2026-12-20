@@ -580,3 +580,4 @@ Before ending or pausing any session:
 
 - Added a dedicated CI interoperability job using the official `opentimestamps 0.5.0` Python library. It generates a JavaScript proof with Calendar + Bitcoin attestations on the same message, verifies it against a synthetic 80-byte header, and confirms the Python parser rejects a duplicate-operation fork. The job's first result is pending.
 - Extended malformed-proof tests to cover safe-integer overflow and excessive timestamp-tree depth. The Python interoperability job now installs the official package into an isolated virtual environment to avoid PEP 668/system-Python conflicts.
+- Fixed a YAML scalar quoting error in the new Python interoperability workflow command. The first push-triggered CI workflow had no jobs and failed before execution; the corrected command is unquoted at the YAML scalar level, and a fresh PR run is required.
