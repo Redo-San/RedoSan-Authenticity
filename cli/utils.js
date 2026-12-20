@@ -375,6 +375,64 @@ function writeFileAtomic(filePath, content, options) {
 }
 
 /**
+ * Atomically commit a completed file produced by an external tool.
+ * The staging file must reside on the same filesystem as the destination.
+ * @param {string} stagedPath - Completed staging file.
+ * @param {string} filePath - Destination path.
+ * @param {{force?: boolean}} [options] - Explicit overwrite policy.
+ * @returns {string} Absolute destination path.
+ */
+function commitFileAtomic(stagedPath, filePath, options) {
+  const opts = options || {};
+  const staged = path.resolve(stagedPath);
+  const destination = path.resolve(filePath);
+  if (staged === destination) {
+    throw new Error("Staging file and destination must be different paths");
+  }
+  const stagedStat = fs.lstatSync(staged);
+  if (!stagedStat.isFile() || stagedStat.isSymbolicLink()) {
+    throw new TypeError("Staging path must be a regular file");
+  }
+  const destinationDirectory = path.dirname(destination);
+  const stagedDirectory = path.dirname(staged);
+  const [stagedDirectoryStat, destinationDirectoryStat] = [
+    fs.statSync(stagedDirectory),
+    fs.statSync(destinationDirectory),
+  ];
+  if (stagedDirectoryStat.dev !== destinationDirectoryStat.dev) {
+    throw new Error("Staging file and destination must be on the same filesystem");
+  }
+  const stagedFd = fs.openSync(staged, "r+");
+  try {
+    fs.fsyncSync(stagedFd);
+  } finally {
+    fs.closeSync(stagedFd);
+  }
+  if (opts.force === true) {
+    fs.renameSync(staged, destination);
+  } else {
+    fs.linkSync(staged, destination);
+    try {
+      fs.unlinkSync(staged);
+    } catch {
+      // The committed destination is complete; caller cleanup may remove staging.
+    }
+  }
+  try {
+    const dirFd = fs.openSync(destinationDirectory, "r");
+    try {
+      fs.fsyncSync(dirFd);
+    } finally {
+      fs.closeSync(dirFd);
+    }
+  } catch {
+    // Directory fsync is not supported on every platform (notably Windows).
+  }
+  return destination;
+}
+
+
+/**
  * Write a text string to a file
  * @param {string} filePath - Destination path.
  * @param {string} content - Text to write.
@@ -911,6 +969,7 @@ module.exports = {
   readDocumentText,
   writeFileText,
   writeFileAtomic,
+  commitFileAtomic,
   readFileArrayBuffer,
   getFileInfo,
   hashNode,

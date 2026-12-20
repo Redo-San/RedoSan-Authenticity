@@ -302,6 +302,7 @@ program
   .argument("<file>", "Input file path")
   .option("-f, --format <type>", "Target format (png, jpg, webp, mp3, etc.)")
   .option("-o, --output <file>", "Output file path")
+  .option("--force", "Replace an existing output file")
   .action(async (filePath, opts) => {
     const { runConverter } = require("./commands/converter");
     await runConverter(filePath, opts);

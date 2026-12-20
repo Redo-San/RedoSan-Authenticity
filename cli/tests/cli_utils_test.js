@@ -952,6 +952,55 @@ describe("cli/utils — writeFileAtomic", () => {
   });
 });
 
+describe("cli/utils — commitFileAtomic", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "redosan-staged-"));
+
+  after(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("commits a staged file atomically without replacing an existing destination", () => {
+    const stageDir = fs.mkdtempSync(path.join(tmpDir, ".stage-"));
+    const staged = path.join(stageDir, "result.bin");
+    const output = path.join(tmpDir, "committed.bin");
+    fs.writeFileSync(staged, "complete bytes");
+    assert.equal(utils.commitFileAtomic(staged, output), output);
+    assert.equal(fs.readFileSync(output, "utf8"), "complete bytes");
+    assert.equal(fs.existsSync(staged), false);
+    fs.rmSync(stageDir, { recursive: true, force: true });
+  });
+
+  it("refuses a staged-file commit over an existing destination", () => {
+    const stageDir = fs.mkdtempSync(path.join(tmpDir, ".stage-"));
+    const staged = path.join(stageDir, "result.bin");
+    const output = path.join(tmpDir, "existing.bin");
+    fs.writeFileSync(staged, "new bytes");
+    fs.writeFileSync(output, "preserve bytes");
+    assert.throws(
+      () => utils.commitFileAtomic(staged, output),
+      { code: "EEXIST" },
+    );
+    assert.equal(fs.readFileSync(output, "utf8"), "preserve bytes");
+    fs.rmSync(stageDir, { recursive: true, force: true });
+  });
+
+  it("replaces a staged-file destination only when force is explicit", () => {
+    const stageDir = fs.mkdtempSync(path.join(tmpDir, ".stage-"));
+    const staged = path.join(stageDir, "result.bin");
+    const output = path.join(tmpDir, "force.bin");
+    fs.writeFileSync(staged, "new bytes");
+    fs.writeFileSync(output, "old bytes");
+    assert.equal(
+      utils.commitFileAtomic(staged, output, { force: true }),
+      output,
+    );
+    assert.equal(fs.readFileSync(output, "utf8"), "new bytes");
+    assert.equal(fs.existsSync(staged), false);
+    fs.rmSync(stageDir, { recursive: true, force: true });
+  });
+
+});
+
 // ── outputResult ──
 describe("cli/utils — outputResult", () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "redosan-test-"));

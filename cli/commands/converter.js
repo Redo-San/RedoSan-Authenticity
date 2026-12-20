@@ -1,31 +1,36 @@
 const path = require("node:path");
 const fs = require("node:fs");
-const { execSync } = require("node:child_process");
+const { execFileSync } = require("node:child_process");
+const { commitFileAtomic } = require("../utils");
 
 /**
- *
- * @param filePath
- * @param opts
+ * Convert a media file without invoking a shell or exposing the destination
+ * until a complete staged output is ready.
+ * @param {string} filePath - Input file path.
+ * @param {{format?: string, output?: string, force?: boolean}} opts - Conversion options.
+ * @returns {Promise<void>}
  */
 async function runConverter(filePath, opts) {
+  const options = opts || {};
   const absPath = path.resolve(filePath);
   if (!fs.existsSync(absPath)) {
     console.error("File not found:", absPath);
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
 
-  const format = (opts.format || "").toLowerCase();
+  const format = (options.format || "").toLowerCase();
   if (!format) {
     console.error("Target format required (--format, -f)");
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
 
   const ext = path.extname(absPath).toLowerCase();
   const base = path.basename(absPath, ext);
-  const outPath = opts.output
-    ? path.resolve(opts.output)
+  const outPath = options.output
+    ? path.resolve(options.output)
     : path.resolve(path.dirname(absPath), base + "." + format);
-
   const imageFormats = new Set([
     "png",
     "jpg",
@@ -36,9 +41,18 @@ async function runConverter(filePath, opts) {
     "tiff",
     "avif",
   ]);
+  const isImageConversion =
+    imageFormats.has(ext.slice(1)) && imageFormats.has(format);
+  let stagingDirectory;
 
   try {
-    if (imageFormats.has(ext.replace(".", "")) || imageFormats.has(format)) {
+    stagingDirectory = fs.mkdtempSync(
+      path.join(path.dirname(outPath), ".redosan-convert-"),
+    );
+    const stagedPath = path.join(stagingDirectory, path.basename(outPath));
+    let conversionMethod;
+
+    if (isImageConversion) {
       const sharpPath = path.join(
         __dirname,
         "..",
@@ -47,56 +61,69 @@ async function runConverter(filePath, opts) {
         ".bin",
         "sharp",
       );
-      let cmd;
       if (fs.existsSync(sharpPath)) {
-        cmd = `"${sharpPath}" -i "${absPath}" -o "${outPath}"`;
-      } else {
+        try {
+          execFileSync(sharpPath, ["-i", absPath, "-o", stagedPath], {
+            stdio: "ignore",
+          });
+          conversionMethod = "sharp CLI";
+        } catch {
+          fs.rmSync(stagedPath, { force: true });
+        }
+      }
+
+      if (!conversionMethod) {
         try {
           const sharp = require("sharp");
-          await sharp(absPath).toFile(outPath);
-          console.log(`Converted: ${outPath}`);
-          return;
+          await sharp(absPath).toFile(stagedPath);
+          conversionMethod = "sharp";
         } catch {
-          try {
-            execSync(`magick "${absPath}" "${outPath}"`, { stdio: "ignore" });
-          } catch {
-            fs.copyFileSync(absPath, outPath);
-            console.log(`Copied (no conversion library available): ${outPath}`);
-            return;
-          }
+          fs.rmSync(stagedPath, { force: true });
         }
       }
-      if (cmd) {
-        execSync(cmd, { stdio: "ignore" });
-        console.log(`Converted: ${outPath}`);
+
+      if (!conversionMethod) {
+        try {
+          execFileSync("magick", [absPath, stagedPath], {
+            stdio: "ignore",
+          });
+          conversionMethod = "ImageMagick";
+        } catch {
+          fs.rmSync(stagedPath, { force: true });
+          throw new Error(
+            "No image conversion backend succeeded. Install sharp or ImageMagick.",
+          );
+        }
       }
     } else {
-      const ffmpegPath = path.join(
-        __dirname,
-        "..",
-        "..",
-        "Converter",
-        "ffmpeg.min.js",
-      );
-      if (fs.existsSync(ffmpegPath)) {
-        console.log("Using built-in ffmpeg WASM. This may take a moment...");
-        fs.copyFileSync(absPath, outPath);
-        console.log(`Output: ${outPath}`);
-      } else {
-        try {
-          const result = execSync(`ffmpeg -i "${absPath}" "${outPath}" 2>&1`, {
-            stdio: "pipe",
-          });
-          console.log(`Converted via ffmpeg: ${outPath}`);
-        } catch {
-          fs.copyFileSync(absPath, outPath);
-          console.log(`Copied (ffmpeg not available): ${outPath}`);
-        }
+      try {
+        execFileSync("ffmpeg", ["-y", "-i", absPath, stagedPath], {
+          stdio: "pipe",
+        });
+        conversionMethod = "ffmpeg";
+      } catch {
+        fs.rmSync(stagedPath, { force: true });
+        throw new Error(
+          "FFmpeg conversion is unavailable or failed. Install FFmpeg and verify the input format.",
+        );
       }
     }
+
+    commitFileAtomic(stagedPath, outPath, {
+      force: options.force === true,
+    });
+    console.log("Converted via " + conversionMethod + ": " + outPath);
   } catch (error) {
-    console.error(`Conversion failed: ${error.message}`);
-    process.exit(1);
+    console.error("Conversion failed: " + error.message);
+    process.exitCode = 1;
+  } finally {
+    if (stagingDirectory) {
+      try {
+        fs.rmSync(stagingDirectory, { recursive: true, force: true });
+      } catch (cleanupError) {
+        console.error("Temporary conversion directory cleanup failed: " + cleanupError.message);
+      }
+    }
   }
 }
 

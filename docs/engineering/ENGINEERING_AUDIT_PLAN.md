@@ -501,3 +501,9 @@ Before ending or pausing any session:
 - Validation status: source and tests staged; current face-registry batch's latest CI unit run has one test-only ReferenceError in the new legacy-envelope test, now corrected with an explicit backup fixture. Atomic-output tests and the combined batch have not yet run in CI. Windows/NTFS and network-share validation remain PENDING.
 
 - Latest face-registry CI attempt on 0182581: the dedicated CLI suite and static/security checks passed; the unit job ran 1,099 tests with 1,098 passing and one failing because the new legacy-envelope test referenced a nonexistent makeBackup helper. The test now uses an explicit versioned backup fixture. The corrected face batch and the atomic CLI output changes are awaiting a fresh CI run.
+
+
+### F-031 follow-up
+
+- The converter now uses a private same-filesystem staging directory and argument-array process invocation for sharp, ImageMagick, and FFmpeg; it commits only completed output via `commitFileAtomic`, refuses overwrite unless `--force` is explicit, and fails closed if no real conversion backend succeeds.
+- Converter tests cover shell metacharacters as literal arguments, backend failure, atomic commit calls, and staging cleanup.
