@@ -16,14 +16,85 @@ function resolveInside(baseDir, userPath) {
   const base = path.resolve(baseDir);
   const resolved = path.resolve(base, userPath);
   const relative = path.relative(base, resolved);
-  if (
-    relative === ".." ||
-    relative.startsWith(`..${path.sep}`) ||
-    path.isAbsolute(relative)
-  ) {
+  if (!isPathInside(base, resolved)) {
     throw new Error(`Path must stay inside ${base}: ${userPath}`);
   }
-  return resolved;
+
+  const canonicalBase = canonicalizePath(base);
+  const canonicalDestination = path.resolve(canonicalBase, relative);
+  let current = canonicalBase;
+  for (const component of relative.split(path.sep)) {
+    if (!component) continue;
+    current = path.join(current, component);
+    let stats;
+    try {
+      // lstat detects symlinks and Windows junctions without following them.
+      // eslint-disable-next-line security/detect-non-literal-fs-filename
+      stats = fs.lstatSync(current);
+    } catch (error) {
+      if (error.code === "ENOENT") break;
+      throw error;
+    }
+    if (stats.isSymbolicLink()) {
+      throw new Error(`Path must not traverse symbolic links: ${current}`);
+    }
+  }
+
+  const checkedDestination = canonicalizePath(canonicalDestination);
+  if (!isPathInside(canonicalBase, checkedDestination)) {
+    throw new Error(`Path must stay inside ${canonicalBase}: ${userPath}`);
+  }
+  return canonicalDestination;
+}
+
+/**
+ * Check whether a resolved path is contained by its resolved base.
+ * @param {string} base - Canonical base directory.
+ * @param {string} candidate - Canonical candidate path.
+ * @returns {boolean} Whether candidate is inside base.
+ */
+function isPathInside(base, candidate) {
+  const relative = path.relative(base, candidate);
+  return (
+    relative !== ".." &&
+    !relative.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relative)
+  );
+}
+
+/**
+ * Resolve existing path components and preserve any missing suffix.
+ * @param {string} target - Path to canonicalize.
+ * @returns {string} Canonical path, including any not-yet-existing suffix.
+ */
+function canonicalizePath(target) {
+  let current = path.resolve(target);
+  const missingComponents = [];
+  while (true) {
+    let stats;
+    try {
+      // lstat lets us distinguish a missing path from an existing link.
+      // eslint-disable-next-line security/detect-non-literal-fs-filename
+      stats = fs.lstatSync(current);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      const parent = path.dirname(current);
+      if (parent === current) throw error;
+      missingComponents.push(path.basename(current));
+      current = parent;
+      continue;
+    }
+
+    if (stats.isSymbolicLink()) {
+      // The base directory may itself be linked; it defines the canonical root.
+      // eslint-disable-next-line security/detect-non-literal-fs-filename
+      current = fs.realpathSync(current);
+      return path.join(current, ...missingComponents.toReversed());
+    }
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
+    current = fs.realpathSync(current);
+    return path.join(current, ...missingComponents.toReversed());
+  }
 }
 
 /**
