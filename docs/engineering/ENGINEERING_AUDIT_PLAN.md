@@ -39,12 +39,14 @@ Establish a trustworthy, reviewable digital-content authenticity and integrity s
 ## Phase 1 — Architecture & Security Audit
 
 ### Architecture and data flow
+
 - Map module dependencies and public/internal interfaces.
 - Trace file and data flow from input acquisition through parsing, processing, evidence generation, storage, export, and UI/CLI display.
 - Identify duplicated logic and differences between Web, CLI, and Tauri paths.
 - Identify trust boundaries, serialization formats, temporary-file handling, and cleanup behavior.
 
 ### Security review
+
 - Review untrusted file parsing, path traversal, symlink handling, archive extraction, resource exhaustion, and malformed inputs.
 - Review HTML rendering and output encoding for injection/XSS risks.
 - Review Tauri capabilities, permissions, IPC commands, CSP, filesystem/network scopes, and frontend/backend trust boundaries.
@@ -58,6 +60,7 @@ Establish a trustworthy, reviewable digital-content authenticity and integrity s
 Start with Face, Voice, and C2PA, subject to confirming the actual implementation and available test assets.
 
 ### Face
+
 - Identify the exact algorithms/models, preprocessing, thresholds, and output semantics.
 - Build or document a consented, licensed, representative benchmark with identity-disjoint splits where appropriate.
 - Measure FAR, FRR, ROC/DET and operating-point behavior; stratify by relevant image quality conditions.
@@ -65,18 +68,21 @@ Start with Face, Voice, and C2PA, subject to confirming the actual implementatio
 - Do not describe similarity as proof of identity.
 
 ### Voice
+
 - Identify models, embedding/extraction pipeline, thresholds, and output semantics.
 - Define speaker-disjoint evaluation and suitable genuine/impostor trials.
 - Measure FAR/FRR, EER and operating-point performance; test noise, codecs, duration, and channel mismatch.
 - Distinguish voice similarity from speaker identity or proof of authorship.
 
 ### C2PA
+
 - Test valid, invalid, tampered, missing, expired, and untrusted credentials/certificates.
 - Verify signature, manifest, ingredient, assertion, and trust-chain handling against the applicable specification and library behavior.
 - Check that UI/report wording does not overstate what a valid credential establishes.
 - Distinguish cryptographic validity, signer trust, provenance assertions, and factual originality.
 
 ### Validation controls
+
 - Record dataset provenance, licenses/consent, fixture hashes, split strategy, environment, tool/model versions, thresholds, metrics, and limitations.
 - If suitable data or hardware is unavailable, mark the relevant validation `NOT RUN` and specify exactly what is needed.
 - Deliverable: reproducible test protocol and validation report; no unsupported accuracy claims.
@@ -86,6 +92,7 @@ Start with Face, Voice, and C2PA, subject to confirming the actual implementatio
 Design before implementation. Define a versioned, machine-readable evidence/report contract that can be emitted consistently by modules and consumed by Web, CLI, and Tauri.
 
 Each report should, where applicable, include:
+
 - schema/version and report identifier;
 - tool/module name and version;
 - input/output cryptographic hashes and algorithm identifiers;
@@ -112,6 +119,7 @@ Define canonical serialization, schema validation, compatibility/versioning, red
 ## Test execution and evidence policy
 
 For every test/check record:
+
 - exact command or workflow/run URL;
 - runner OS/image and toolchain versions;
 - fixture/dataset identifier and hash where applicable;
@@ -134,12 +142,14 @@ Each finding must include evidence, affected component/path, impact, confidence,
 ## Session handoff / resume protocol
 
 At the start of every resumed session:
+
 1. Read this plan from the active branch.
 2. Read the latest progress log below and inspect branch commits/status.
 3. Reconfirm `main` and working-branch SHAs; do not overwrite newer work.
 4. Resume only from the recorded next action; do not assume prior tests or tool state persist.
 
 Before ending or pausing any session:
+
 1. Update phase status and progress log.
 2. Record files/commits changed and test results with evidence.
 3. Record blockers, unverified assumptions, and exact next action.
@@ -148,11 +158,13 @@ Before ending or pausing any session:
 ## Progress log
 
 ### 2026-12-20 — Plan initialized
+
 - Status: Phase 0 not yet started; no application code or workflow behavior changed.
 - Branch created from `main` at `22cb00968caf1deab4b3ed97167401ebdcf5876e`.
 - Next action: inventory repository tree and documentation, then capture baseline workflows/tests/security configuration.
 
 ### 2026-12-20 — Phase 0 inventory started
+
 - Confirmed `main` at `22cb00968caf1deab4b3ed97167401ebdcf5876e`; working branch was created from this exact commit.
 - Recursive Git tree inventory: 857 entries, not truncated.
 - Top-level inventory includes 232 files under `cli/`, 107 under `Style/`, 99 under `.github/`, 62 under `src-tauri/`, 25 under `Voice_Biometric/`, 15 under `Face_Biometric/`, and 11 under `Iris_Biometric/`.
@@ -165,6 +177,7 @@ Before ending or pausing any session:
 - Next action: inspect the complete package scripts, CI/test workflows, Tauri capability configuration, and representative Face/Voice/C2PA implementations to map actual execution paths and identify baseline evidence.
 
 ### 2026-12-20 — Phase 0/1 preliminary findings (static review only)
+
 - CI workflow `.github/workflows/ci.yml`: unit tests run on pull requests, but the E2E job is gated by `if: github.event_name == 'push'`; therefore E2E does not provide pre-merge feedback on PRs. The Playwright browser installation step uses `... || echo "Playwright install skipped"`, which can mask an install failure and defer the failure to the test step. This is a verified workflow-configuration observation, not yet a demonstrated production defect.
 - CodeQL workflow matrix currently lists `javascript-typescript` and `actions`; Rust is not in this CodeQL matrix. Rust dependency auditing/build checks are separate concerns and need their own inventory.
 - Tauri config `src-tauri/tauri.conf.json` sets CSP directives `style-src`, `style-src-attr`, and `script-src-attr` to allow inline content. This is not automatically a vulnerability: the actual need and exposure must be assessed against the frontend markup/scripts before changing it. Review as a CSP-hardening opportunity.
@@ -172,16 +185,17 @@ Before ending or pausing any session:
 - C2PA high-priority finding candidate: `C2PA/c2pa.js` embeds a PKCS#8 private signing key in shipped client-side JavaScript, imports it into WebCrypto, and uses it in `createBrowserSigner()` for the public `handleC2paWrite()` signing flow. The accompanying certificate PEM identifies the certificate chain as test-only (OU contains "FOR TESTING ONLY"). Any user who can obtain the shipped source can extract/reuse the key and create signatures under that same test signer. This undermines any claim that the embedded signer proves a unique RedoSan creator identity. Confirm certificate subject/chain and all user-facing wording before final severity; treat this as a high-priority authenticity/trust design issue, not yet a claim of a third-party compromise. Do not publish the key material in reports or logs.
 - C2PA verification concern: reader creation at two call sites explicitly sets `verifyTrust: false` and `verifyAfterReading: false`. The UI maps `validation_state === "ok"` to a positive "Verified" label. Official Content Authenticity documentation states trust verification is required by the C2PA specification and disabling it is for development/testing; disabling verify-after-reading risks reading an invalid manifest. This is a high-priority semantic/validation concern requiring a deliberate policy decision and trust-store design, not a blind boolean flip.
 - External references consulted:
-  - Tauri security/trust boundaries: https://v2.tauri.app/security/
-  - Tauri capabilities: https://v2.tauri.app/security/capabilities/
-  - Tauri CSP: https://v2.tauri.app/security/csp/
-  - Content Authenticity verification settings: https://opensource.contentauthenticity.org/docs/manifest/json-ref/settings-schema/
-  - C2PA JS verification settings: https://contentauth.github.io/c2pa-js/interfaces/_contentauth_c2pa-node.VerifySettings.html
+  - Tauri security/trust boundaries: <https://v2.tauri.app/security/>
+  - Tauri capabilities: <https://v2.tauri.app/security/capabilities/>
+  - Tauri CSP: <https://v2.tauri.app/security/csp/>
+  - Content Authenticity verification settings: <https://opensource.contentauthenticity.org/docs/manifest/json-ref/settings-schema/>
+  - C2PA JS verification settings: <https://contentauth.github.io/c2pa-js/interfaces/_contentauth_c2pa-node.VerifySettings.html>
 - Test execution status: NOT RUN in this session. Findings above are from source/config inspection and external specification references only.
 - No application code or workflow behavior changed.
 - Next action: inspect the exact Face/Voice calibration and threshold flows, C2PA trust/certificate UX, DOM injection sinks, and all data-ingestion/export paths; then map existing tests to each finding and determine reproducible CI validation.
 
 ### 2026-12-20 — Phase 1/2 deeper static findings
+
 - Voice calibration artifact explicitly self-identifies as a bootstrap, not a lab measurement: `Voice_Biometric/calibration/calibration_manifest.json` says `nGenuine=2`, `nImpostor=1`, and that EER/minDCF are degenerate; it says the labelled dev set has not shipped yet. The `calibration_version.json` says generated by B4 bootstrap and points to a future regeneration command. This is strong evidence that current Voice operating-point calibration is not scientifically validated on a representative evaluation set. Treat real-world biometric accuracy claims as unsupported until a sufficiently large, speaker-disjoint, licensed/consented dataset is evaluated. Do not silently replace thresholds.
 - Face test suite includes synthetic descriptor vectors and deterministic math/contract tests; this establishes algorithmic behavior for synthetic inputs, not real-world FAR/FRR or demographic robustness. The checked-in `real_test_image.png` and any real-identifier tests need provenance/consent review before use in a public benchmark.
 - Face biometric fallback randomness: `Face_Biometric/face_fuzzy.js` falls back to `Math.random()` when WebCrypto is unavailable; `Face_Biometric/face_crypto.js` similarly uses `Math.random()` in `generateSalt()`. These values feed biometric helper/secret generation and cryptographic salt/IV generation. Math.random is not a cryptographically secure PRNG; crypto-sensitive paths should fail closed when `crypto.getRandomValues` is unavailable rather than downgrade. Severity and exploitability depend on which runtime contexts can reach these branches; add explicit tests and inspect all callers before remediation.
@@ -190,25 +204,29 @@ Before ending or pausing any session:
 - C2PA signer implementation: `createBrowserSigner()` imports an embedded private key and embeds only the first certificate from an explicitly test-only chain. The key is in client-shipped code and is therefore public by design. This is unsuitable for a production identity credential. Replace only after deciding intended identity model: user-held credentials, remote/HSM-backed signing, or clearly labeled non-trusted demonstration signing. Never reuse a publicly embedded key as an identity proof.
 - Face fuzzy commitment module itself labels its repetition-code ECC as demonstrative and documents production schemes should use BCH/Reed-Solomon secure sketches. Preserve that limitation in product wording; do not market it as production-grade biometric template protection without cryptographic review.
 - External technical references:
-  - C2PA settings: https://opensource.contentauthenticity.org/docs/manifest/json-ref/settings-schema/
-  - C2PA JS VerifySettings: https://contentauth.github.io/c2pa-js/interfaces/_contentauth_c2pa-utilities.VerifySettings.html
-  - C2PA trust model/security: https://spec.c2pa.org/specifications/specifications/1.4/security/Security_Considerations.html
+  - C2PA settings: <https://opensource.contentauthenticity.org/docs/manifest/json-ref/settings-schema/>
+  - C2PA JS VerifySettings: <https://contentauth.github.io/c2pa-js/interfaces/_contentauth_c2pa-utilities.VerifySettings.html>
+  - C2PA trust model/security: <https://spec.c2pa.org/specifications/specifications/1.4/security/Security_Considerations.html>
 - Status: all findings in this log are static observations from source/config and official documentation. No new tests or benchmarks were run in this session; mark scientific measurements NOT RUN.
 - No application code or workflow behavior changed.
 - Next action: complete DOM sink and input-path review; inspect Face and Voice threshold/calibration code and test fixtures in detail; then decide whether Phase 0 baseline should run through GitHub Actions before any remediation proposal.
+
 ### 2026-12-20 — Expanded security and C2PA CLI review
+
 - `Face_Biometric/face_webauthn.js` falls back to `Math.random()` when WebCrypto is unavailable for WebAuthn challenges and default user IDs. Its test explicitly asserts this fallback. WebAuthn challenges are protocol nonces; use of a non-cryptographic PRNG is a security defect candidate and should fail closed.
 - `Face_Biometric/face_crypto.js` and `Face_Biometric/face_fuzzy.js` also fall back to `Math.random()` for crypto-related values. By contrast, `Voice_Biometric/voice_crypto.js` refuses the downgrade and throws when CSPRNG is unavailable; use this as an internal pattern.
 - `cli/commands/c2pa.js` creates a custom JSON object, signs that JSON using an embedded test key, and inserts the JSON in JPEG APP11 or PNG caBX. Its reader parses that custom JSON. This does not establish that the result is a C2PA-conformant Manifest Store/Claim/COSE Sign1. Treat CLI C2PA conformance as unproven until an independent official validator/conformance tool accepts generated fixtures.
 - The same test-only private key and certificate chain are duplicated in browser `C2PA/c2pa.js` and CLI `cli/commands/c2pa.js`. The key is public in source and cannot represent a unique trusted RedoSan signer.
-- Official references consulted: C2PA specification https://spec.c2pa.org/specifications/specifications/2.5/specs/C2PA_Specification ; C2PA security considerations https://spec.c2pa.org/specifications/specifications/1.4/security/Security_Considerations.html ; C2PA JS settings https://github.com/contentauth/c2pa-js/blob/main/packages/c2pa-node/README.md . These describe signer trust, validation, and trust-anchor configuration separately from merely parsing metadata.
+- Official references consulted: C2PA specification <https://spec.c2pa.org/specifications/specifications/2.5/specs/C2PA_Specification> ; C2PA security considerations <https://spec.c2pa.org/specifications/specifications/1.4/security/Security_Considerations.html> ; C2PA JS settings <https://github.com/contentauth/c2pa-js/blob/main/packages/c2pa-node/README.md> . These describe signer trust, validation, and trust-anchor configuration separately from merely parsing metadata.
 - GitHub code search targets the default branch; all relevant matching files were then fetched and checked on the working branch.
 - No source code or workflow behavior changed. Tests, independent C2PA conformance validation, WebAuthn integration tests, and biometric benchmarks remain NOT RUN.
 - Next action: inspect DOM sinks and untrusted-input parsers (manifest values, metadata, filenames, SVG/HTML, archives), then complete a prioritized findings register with evidence and remediation order.
+
 ### 2026-12-20 — DOM sink and CI review continuation
+
 - Searched for DOM sinks and inspected representative matches. Several `innerHTML` sites build static, hard-coded UI fragments; those are not vulnerabilities merely because they use innerHTML. C2PA read/report paths escape manifest text with `escHtml` before composing HTML, which is a positive control. A complete source-to-sink audit remains necessary; current search was targeted and not exhaustive.
 - `document.write()` occurrences found in `index.html` and MPA page bootstrap snippets construct script URLs from a computed language/base prefix. They appear to be early parser-time script-loader code, not direct user-input rendering, but the `base` derivation and CSP behavior need explicit review before classifying as safe.
-- OWASP guidance confirms the correct review method: trace untrusted sources into DOM sinks; prefer `textContent` for plain text and use a maintained sanitizer only when untrusted HTML is genuinely required. References: https://cheatsheetseries.owasp.org/cheatsheets/DOM_based_XSS_Prevention_Cheat_Sheet.html and https://cheatsheetseries.owasp.org/cheatsheets/Web_Frontend_Security_Cheat_Sheet.html
+- OWASP guidance confirms the correct review method: trace untrusted sources into DOM sinks; prefer `textContent` for plain text and use a maintained sanitizer only when untrusted HTML is genuinely required. References: <https://cheatsheetseries.owasp.org/cheatsheets/DOM_based_XSS_Prevention_Cheat_Sheet.html> and <https://cheatsheetseries.owasp.org/cheatsheets/Web_Frontend_Security_Cheat_Sheet.html>
 - Corrected CSPRNG inventory: `Voice_Biometric/voice_crypto.js` already fails closed and does not use Math.random. The fallback concern remains for Face WebAuthn challenge generation, Face crypto salts, Face fuzzy secret generation, and other UI-generated tokens. Need determine which latter tokens are security-bearing versus display-only before assigning severity.
 - Current main CI run after PR #673 was observed as in progress at run `50553828357`; this is not a baseline result for the audit branch and must not be reported as passed. Other workflows on that push included successful Lint and zizmor runs, but no audit-branch tests have been run.
 - Tooling limitation: this session can inspect and modify GitHub files and read workflow runs/logs, but no checked-out repository working tree or direct local npm/Rust/Playwright runtime is available through the current GitHub connector. Therefore tests have not been run locally. GitHub Actions can provide authoritative execution once a suitable workflow is triggered by a PR/push; current CI E2E is push-only.
@@ -216,11 +234,12 @@ Before ending or pausing any session:
 - Next action: inspect base-path construction and script loading, C2PA CLI parser boundaries and file-size/resource handling, and biometric template persistence/encryption lifecycle; then consolidate the findings into a prioritized register and propose fixes in separate reviewable commits only after baseline evidence is captured.
 
 ### 2026-12-20 — Findings register consolidated; phase-gate review
+
 - Added `docs/engineering/ENGINEERING_FINDINGS_REGISTER.md` with nine prioritized findings, evidence, impact, confidence, caveats, recommended remediation, positive controls, and a PASS/FAIL/NOT RUN validation ledger.
 - Refined WebAuthn assessment after inspecting the actual Face UI caller: `handlePasskeyRegister()` calls `FaceWebauthn.register()` locally and stores credential references in the local Face registry. No server-side challenge issuance/consumption or server-side assertion verification was identified in the inspected path. Therefore the architectural issue is broader than the fallback: do not describe this local flow as server-authenticated identity/remote second factor unless a trusted RP backend verifies the ceremony. Keep this as a product security boundary finding; validate all call sites before remediation.
-- Verified W3C WebAuthn Level 3: RP challenges MUST be randomly generated in an environment the RP trusts; challenge matching is required. Reference: https://www.w3.org/TR/webauthn-3/
-- Verified C2PA 2.5 normative distinctions: Manifest Store is JUMBF; manifests contain assertion store, claim, and claim signature; manifest states are Well-Formed, Valid, and Trusted, with Valid requiring cryptographic validation and Trusted additionally requiring trusted signer credentials. This supports keeping structural parsing, validity, and trust as separate UI states. Reference: https://spec.c2pa.org/specifications/specifications/2.5/specs/C2PA_Specification
-- Verified OWASP upload guidance calls for content validation, filename safety, file-size limits, and post-decompression limits. This is the standard to apply while completing file-ingestion review: https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html
+- Verified W3C WebAuthn Level 3: RP challenges MUST be randomly generated in an environment the RP trusts; challenge matching is required. Reference: <https://www.w3.org/TR/webauthn-3/>
+- Verified C2PA 2.5 normative distinctions: Manifest Store is JUMBF; manifests contain assertion store, claim, and claim signature; manifest states are Well-Formed, Valid, and Trusted, with Valid requiring cryptographic validation and Trusted additionally requiring trusted signer credentials. This supports keeping structural parsing, validity, and trust as separate UI states. Reference: <https://spec.c2pa.org/specifications/specifications/2.5/specs/C2PA_Specification>
+- Verified OWASP upload guidance calls for content validation, filename safety, file-size limits, and post-decompression limits. This is the standard to apply while completing file-ingestion review: <https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html>
 - Exact CI review: PR events run the unit matrix (Node 24/26); E2E is explicitly push-only. Playwright browser installation is allowed to fail with an echo fallback, while the subsequent E2E job remains required on push. This is a pre-merge test coverage gap, not proof the E2E tests themselves fail.
 - Package scripts define extensive test:face, test:voice, test:c2pa, test:cli and E2E suites. The existence of these scripts is not evidence they were executed in this audit session.
 - Current validation: static repository/source/workflow review PASS; local test suites NOT RUN; no GitHub Actions run from this audit branch captured; C2PA independent conformance NOT RUN; WebAuthn browser ceremony NOT RUN; biometric scientific benchmarks NOT RUN.
@@ -229,7 +248,8 @@ Before ending or pausing any session:
 - Next action: complete targeted ingestion/storage review, inspect full C2PA and biometric test expectations, then open a documentation-only draft PR to run the repository's actual PR CI matrix and capture its results. Do not claim test success until the run completes.
 
 ### 2026-12-20 — Documentation review PR opened
-- Opened draft PR #674: https://github.com/Redo-San/RedoSan-Authenticity/pull/674
+
+- Opened draft PR #674: <https://github.com/Redo-San/RedoSan-Authenticity/pull/674>
 - PR contains documentation only: the persistent plan and preliminary findings register. No runtime/source/dependency/workflow configuration changes.
 - The PR targets `main`; it is intentionally draft and must not be merged without owner review.
 - The expected pull_request CI unit matrix has not yet appeared in the Actions API for the head commit at the time of this update. Do not infer a pass or failure; check again after GitHub dispatch settles.
@@ -237,6 +257,7 @@ Before ending or pausing any session:
 - Next action: capture PR checks when available; continue remaining file-ingestion, parser, template-storage, and DOM dataflow review. After that, move to evidence-based remediation proposals. Scientific validation remains blocked on representative datasets and must not be fabricated.
 
 ### 2026-12-20 — Face registry protection and file resource review
+
 - Added F-010: Face passkey flow can report the registry is protected even if PRF is unavailable, PRF encryption fails, or `sealAllPlaintext()` throws. In the inspected caller, the error is logged but the success status still claims second-factor protection. Registry `_sealFace()` returns plaintext fields when no vault key is present. This is a high-priority security-state/UI correctness issue; browser persistence and fault-injection tests remain NOT RUN.
 - Added F-011: CLI `validateFile()` reads the entire file synchronously with no explicit size ceiling in that shared validator, and commands may read it again. Browser validation separately enforces a 200 MiB limit. Treat this as local resource-exhaustion hardening, not as a remotely exploitable upload flaw without a corresponding remote input path.
 - Confirmed the Voice matcher documentation describes an affine logistic calibration model and an operating point, but the checked-in calibration manifest itself says its current tiny bootstrap dataset makes EER/minDCF degenerate. The mathematical implementation can be tested independently; operational biometric accuracy cannot be claimed from the bootstrap.
@@ -244,12 +265,14 @@ Before ending or pausing any session:
 - Next action: complete storage lifecycle and DOM sink checks, inspect relevant tests for assertions that currently encode unsafe fallback behavior, then decide which remediations can be safely implemented without changing product semantics.
 
 ### 2026-12-20 — Branch synchronization and CI status check
+
 - Compared working branch with current `main`: branch is 12 commits ahead and 1 commit behind; merge base remains the original audit baseline `22cb00968caf1deab4b3ed97167401ebdcf5876e`. The one newer `main` commit is not included in the audit branch. Before any source remediation, synchronize/rebase against current `main` and re-run the inventory for changed files.
 - PR #674 remains open as draft. At the latest check, its head commit has zero check-runs and zero commit statuses; no PR CI result is available. Do not describe CI as passed or failed. The PR was intentionally left draft and unmerged.
 - Audit branch latest plan commit at this entry: update this file's resulting commit SHA after the write.
 - No code/runtime/workflow changes were made.
 
 ### 2026-12-20 — Detailed Face RNG and CLI file-validation review
+
 - Confirmed three Face test suites explicitly assert the insecure fallback behavior: `cli/tests/face_webauthn_test.js`, `cli/tests/face_crypto_test.js`, and `cli/tests/face_fuzzy_test.js`. Added F-012: these tests currently make Math.random fallback part of the expected contract. A secure remediation must update implementation and tests together.
 - Refined F-011 after reading the exact `validateFile()` body: it reads only a 64-byte prefix for one extensionless-file check, but then unconditionally reads the entire file into a Buffer for content/structure validation. C2PA command flow validates first and later reads the input again during signing. The browser validator separately imposes 200 MiB; no equivalent ceiling was found in the shared CLI validator.
 - Confirmed `sealAllPlaintext()` performs sequential per-record IndexedDB puts, not a single all-or-nothing transaction. If an encryption/storage operation fails mid-loop, the registry can be left in a mixed encrypted/plaintext state. This strengthens F-010: the UI currently catches the error and still reports the registry as protected. Recommended future fix should report actual encrypted count/state and make migration resumable/transactional where feasible.
@@ -258,6 +281,7 @@ Before ending or pausing any session:
 - Next action: obtain the PR CI results, then choose a tightly scoped first remediation batch (CSPRNG fail-closed + tests, Face protection-state accuracy, and CLI bounded reads) with independent testable commits.
 
 ### 2026-12-20 — DOM source-to-sink and CSP review
+
 - Completed a targeted review of representative `innerHTML` sinks across Forensic, Search, simplified upload UI, Watermark, C2PA, and i18n modules. In inspected paths, user-controlled filenames, snippets, manifest values, and extracted text are generally escaped; ordinary translation text uses `textContent`. No directly exploitable DOM XSS was confirmed in the reviewed subset.
 - Important boundary: `Style/i18n.js` contains a custom sanitizer used only for four rich HTML translation keys. It is not a general sanitizer and must never be repurposed for user-supplied HTML. Translation dictionaries are repository-shipped static assets in the reviewed flow.
 - MPA router page names are constrained by `^[a-z0-9_-]+$`, fetches the route URL, parses HTML, then replaces a selected page section. Still need complete URL-origin and injected script/style source allowlist review.
@@ -267,6 +291,7 @@ Before ending or pausing any session:
 - Next action: finish URL/script-loading trust boundary, review remaining file parsers and biometric storage lifecycles, then evaluate whether a minimal safe first-remediation PR can be prepared.
 
 ### 2026-12-20 — VoiceEngine integration contract review
+
 - Added F-014 after comparing production implementation and engine call sites: `VoiceTemplateProtection.generate(descriptor, secret, opts)` is asynchronous and requires a non-empty secret; VoiceEngine calls it without a secret and without awaiting it in both register and verify. The registry requires a concrete `template.code`, so the actual production implementation is incompatible with these engine paths. Existing VoiceEngine tests use synchronous stub generators, which mask the mismatch. This is a high-priority functional integration defect.
 - Added F-015: VoiceTemplateProtection stores `SHA-256(secret + ":" + salt)` as a fast offline-checkable key fingerprint, with a default fixed salt; the projection generator expands HKDF seed using Xorshift128; Voice UI generates a 16-character token with a Math.random fallback and keeps it in a module variable. The risk depends on the effective secret entropy and lifecycle, but the fingerprint creates an offline guessing oracle for weak secrets. A formal cryptographic review is required before claiming ISO/IEC 24745 conformance.
 - Key lifecycle issue: VoiceEngine exposes no secret/key provider in its constructor or register/verify inputs; its template-protection call sites do not supply a secret. Voice UI separately generates an ephemeral secret at initialization, so there is no coherent persisted key lifecycle between the UI and reusable VoiceEngine API.
@@ -275,6 +300,7 @@ Before ending or pausing any session:
 - Next action: audit Face/Voice key management and data deletion/retention end-to-end, then propose the first source remediation batch with an explicit API/key lifecycle decision. Do not patch VoiceEngine with an invented or ephemeral secret.
 
 ### 2026-12-20 — Biometric model supply-chain review
+
 - Reviewed Voice ECAPA and WavLM model loaders: both have default SHA-256 digests and enforce them when using their default URLs (or explicit custom digest); this is a positive control.
 - Found F-016 in `Voice_Biometric/voice_antispoof.js`: the model registry includes per-model SHA-256 values, but loader sets `expected = options.modelSha256 || null`; it does not default to `model.sha256`. Therefore the recorded hashes are not enforced during ordinary default loads. Model URLs point at mutable Hugging Face `main` revisions. This is a concrete anti-spoof model integrity gap.
 - Found F-017 in `Face_Biometric/face_engine.js`: default Human model assets are fetched from exact jsDelivr package version 3.3.6, and desktop probes local assets first, but no per-model digest verification was found in the FaceEngine loader. This is a supply-chain hardening opportunity, not proof of a compromised model.
@@ -283,6 +309,7 @@ Before ending or pausing any session:
 - Next action: finish retention/deletion/consent behavior and check whether Face/Voice model manifests are complete; then consolidate remediation order with exact test expectations.
 
 ### 2026-12-20 — Voice consent, retention, and erasure lifecycle review
+
 - Added F-018: Voice consent rows persist a configurable `retentionMs`, but the automatic purge uses only the global `VoiceRegistry.RETENTION_MS` and never reads the per-consent value. Shorter retention requests therefore are not enforced by the current purge path.
 - Added F-019: consent withdrawal marks the row withdrawn and deletes templates sequentially; retention purge also deletes records individually and swallows per-record failures. A mid-operation storage failure can leave residual templates without an explicit pending-erasure/reconciliation state.
 - Positive control: enrollment requires an active explicit consent row; withdrawn consent blocks subsequent enrollment. Registry records a policy version and data categories. These controls are useful but do not replace tested deletion postconditions.
@@ -290,6 +317,7 @@ Before ending or pausing any session:
 - Next action: complete Face consent/deletion and data export lifecycle review, then produce the final consolidated remediation roadmap and select the first low-risk code patch.
 
 ### 2026-12-20 — Face consent and erasure lifecycle review
+
 - Added F-020: `handleFaceConsentWithdraw()` clears the session consent record, attempts `faceRegistry.clear()`, silently swallows any deletion error, then unconditionally displays “Consent withdrawn — stored biometric data deleted.” This is an assurance/postcondition defect: a failed IndexedDB clear can leave records behind while UI claims deletion succeeded.
 - Positive control: Face consent is explicitly unticked opt-in, versioned by notice and policy version, session-scoped, and gates collection entry points. Withdrawal re-displays the consent gate and disables collection controls.
 - Remaining gap: erasure status must be tied to verified storage postconditions; UI must not assert deletion on a caught failure. IndexedDB error simulation and retry/tombstone tests remain NOT RUN.
@@ -297,6 +325,7 @@ Before ending or pausing any session:
 - Next action: consolidate findings and draft remediation sequence. First fixes should prioritize truthful C2PA status, biometric key lifecycle/API correctness, CSPRNG fail-closed behavior, and verified erasure state.
 
 ### 2026-12-20 — Session checkpoint after Voice model and consent lifecycle review
+
 - Findings register now contains F-001 through F-020 (20 evidence-backed findings/candidates), plus a DOM source-to-sink conclusion and positive controls.
 - Newly added since prior checkpoint: F-014 VoiceEngine async/secret API mismatch; F-015 Voice key fingerprint/offline guessing and Xorshift PRNG concerns; F-016 anti-spoof model hashes not enforced by default; F-017 Face model assets lack per-file digest verification; F-018 per-consent retention is recorded but ignored; F-019 Voice deletion/purge is non-atomic; F-020 Face withdrawal reports deletion success even if registry clear fails.
 - Positive model integrity control: ECAPA and WavLM loaders enforce their default model SHA-256 digests. This contrasts with the anti-spoof loader gap and should be preserved.
@@ -313,8 +342,8 @@ Before ending or pausing any session:
   8. PR E2E, Windows native build, and CSP defense-in-depth (F-007–F-009, F-013).
 - Phase gate: do not begin broad remediation until the audit baseline CI results are captured or the Actions queue limitation is explicitly recorded; for high-impact API/cryptographic changes, first decide the required key/identity model rather than inventing one in code.
 
-
 ### 2026-12-20 — Face backup / restore import-boundary review
+
 - Reviewed `FaceRegistry.exportBackup()`, `FaceRegistry.importBackup()`, the UI handlers `handleFaceBackup()` / `handleFaceRestore()`, and the existing registry tests.
 - Added F-021: a normal backup with no passphrase exports raw face descriptors and related metadata in plaintext; PRF rows are decrypted into plaintext when the vault key is present. The UI makes the passphrase optional and does not prominently warn that the file contains unencrypted biometric templates. Existing tests explicitly assert plaintext export.
 - Added F-022: replace-mode restore clears the active registry before decrypting and importing entries. Wrong passphrases, malformed later entries, unsupported envelopes, or storage errors can leave the prior registry erased and a partial replacement. Existing tests cover successful replacement but not preservation after failed replacement.
@@ -323,43 +352,43 @@ Before ending or pausing any session:
 - Current remediation priorities should include making encrypted backup the safe default, staging and validating restores before destructive replacement, and bounding import resources. These findings strengthen the case for a separate biometric privacy/data-lifecycle remediation batch after the CI baseline is captured.
 - Next action: recheck Actions run states for the current PR head; complete remaining CLI and report/export trust-boundary review; then consolidate the audit findings and remediation design before source changes.
 
-
 ### 2026-12-20 — CI queue and audit-branch checkpoint
+
 - Rechecked PR #674 after the Face backup/restore documentation update. The PR remains open and Draft; the latest head is the plan-update commit `81ee9848dad2ea2f2b0d673c38a9f296c9ecb9bd`. The PR still changes only the two engineering audit documents.
 - The 41 workflow runs associated with the preceding head `dc27811481068e20865dfc72c59f385a04308bee` are not a completed baseline: 35 remain queued, 4 were cancelled, and 2 optional analyses were skipped. No run result can be treated as a successful validation.
 - No pull_request or push workflow runs were returned for the newest documentation-only head at the time of this check. The repository CI workflow is configured for pull_request targeting main and push targeting main; E2E is additionally gated to push events. The Actions backlog/absence of latest-head runs is therefore recorded as a CI infrastructure/trigger limitation, not as a code test failure.
 - The audit register now contains F-001 through F-023. No application code, workflow, or main branch content was changed.
 - Baseline gate remains unsatisfied. Do not start broad source remediation until CI results are available or the owner explicitly accepts a documented validation workaround. The first proposed remediation batch should be separately scoped and should include explicit design decisions for C2PA signer/trust semantics and biometric key handling. The Face backup/restore fixes should be staged separately from the key lifecycle work.
 
-
 ### 2026-12-20 — C2PA CLI and verifier semantics review
+
 - Reviewed `cli/commands/c2pa.js`, its PNG CLI regression tests, and the browser C2PA sign/read/verify paths in `C2PA/c2pa.js`.
 - Added F-024: browser verification explicitly configures `verifyTrust:false` yet maps validation state `ok` to a green “Verified” result. This does not establish a trusted signer identity. The reader path also tags the manifest store with an internal test-certificate marker. Signer creation embeds a test private key and a leaf-only test certificate; comments acknowledge the incomplete chain.
-- Added F-025: CLI `c2pa sign` writes a custom JSON envelope containing an ECDSA signature, embedded as raw JSON in image metadata. It does not build the normative C2PA JUMBF manifest store, CBOR claim, COSE_Sign1 claim signature, or standard hard-binding assertion. The CLI PNG tests parse that JSON directly and do not demonstrate independent-reader interoperability. Compared against the official C2PA 2.5 specification: claims are CBOR-encoded; claim signatures use COSE_Sign1; standard manifests require a hard binding. References: https://spec.c2pa.org/specifications/specifications/2.5/specs/C2PA_Specification.html and https://spec.c2pa.org/specifications/specifications/2.5/specs/ContentCredentials.html.
+- Added F-025: CLI `c2pa sign` writes a custom JSON envelope containing an ECDSA signature, embedded as raw JSON in image metadata. It does not build the normative C2PA JUMBF manifest store, CBOR claim, COSE_Sign1 claim signature, or standard hard-binding assertion. The CLI PNG tests parse that JSON directly and do not demonstrate independent-reader interoperability. Compared against the official C2PA 2.5 specification: claims are CBOR-encoded; claim signatures use COSE_Sign1; standard manifests require a hard binding. References: <https://spec.c2pa.org/specifications/specifications/2.5/specs/C2PA_Specification.html> and <https://spec.c2pa.org/specifications/specifications/2.5/specs/ContentCredentials.html.>
 - Added F-026: CLI signing serializes the unsigned manifest with `JSON.stringify(manifest, null, 2)` while verification reserializes the parsed object with compact `JSON.stringify(manifestWithoutSig)`. The signed and verified byte sequences therefore differ. Static mismatch confirmed; an executable round-trip test was not run.
 - The browser path uses the official `@contentauth/c2pa-web` SDK and is architecturally separate from the custom CLI JSON path; do not conflate their implementation findings. The browser verifier's disabled trust policy remains a separate semantic/UI issue.
 - No application code changed. Official C2PA verifier interoperability, trusted/untrusted chain fixtures, and CLI signature round-trip/tamper tests remain NOT RUN.
 - The audit register now contains F-001 through F-026. The next review should cover CLI output-path safety/atomicity and report serialization, then consolidate remediation into distinct work packages: (1) replace or relabel custom CLI C2PA format, (2) separate signature validity from identity trust in browser UI, (3) define production signer/key custody and test-only credential removal, and (4) add reproducible independent interoperability tests.
 
-
 ### 2026-12-20 — OpenTimestamps proof-verification review
+
 - Reviewed `cli/commands/timestamp.js` and `cli/tests/timestamp_command_test.js`.
 - Added F-027: the fallback `otsBuildDetached()` deliberately creates only an OTS header/version/hash receipt when calendar aggregators are unreachable. `otsParse()` extracts only that header and digest; it ignores the operation/attestation portion. `runVerify()` then compares the file digest and reports “Verified!” without requiring a pending calendar attestation or a Bitcoin block-header attestation. Thus matching bytes are being conflated with a valid timestamp proof. The test suite covers creation of an incomplete receipt but does not ensure that verification rejects or labels it incomplete.
-- Official OpenTimestamps client documentation distinguishes incomplete calendar receipts from completed Bitcoin-anchored proofs and describes the verification/upgrade process: https://github.com/opentimestamps/opentimestamps-client/blob/master/README.md.
+- Official OpenTimestamps client documentation distinguishes incomplete calendar receipts from completed Bitcoin-anchored proofs and describes the verification/upgrade process: <https://github.com/opentimestamps/opentimestamps-client/blob/master/README.md.>
 - Added F-027 at Critical priority. This finding should be treated as a first remediation candidate because it can produce a false positive in a core evidence workflow.
 - No source changes or tests executed. Parser reproduction and official-client interoperability remain NOT RUN.
 - The audit register now contains F-001 through F-027. The next checkpoint is to revalidate the PR head and Actions state, then complete report output and CLI evidence-boundary review before preparing a prioritized remediation proposal.
 
-
 ### 2026-12-20 — Repository synchronization checkpoint
+
 - Latest PR #674 head after this audit update: `40738fc5c16f9f4ee2d70c7910f283b2d9900227`; PR remains open and Draft, with exactly the two audit documents changed.
 - `main` advanced to `c50e3ffea6efcbb3e8bd1d7d2d22bcac5d170db9` via one commit that changes only `package.json` test-script wiring. The audit branch is therefore now 1 commit behind and 35 commits ahead; GitHub currently reports the PR as mergeable with state `behind`.
 - No pull_request workflow runs were returned for the latest audit head. The previously observed large queued Actions backlog remains the last concrete run-state evidence; no successful CI baseline is available.
 - Before any source remediation, reconcile the one-commit `main` update into the audit/remediation work branch and rerun/retrigger the required baseline. No synchronization merge was performed in this checkpoint, and no changes were made to `main`.
 - The findings register currently contains F-001 through F-027.
 
-
 ### 2026-12-20 — PR/Actions revalidation and failed-check tracking
+
 - Re-fetched PR #674. It remains open and Draft; head is still `42049a181d28e386f19afb2c88386efd2511e6bf`. Base has advanced to `6ec2980ece5dec90a2a22b203a2418876792594a` (the branch comparison must be refreshed before any future source changes).
 - Re-read the current `main/package.json` and timestamp command/test files. The CLI timestamp test is wired through `test:ts` and the main `test` script. The existing command test currently treats a bare 65-byte header/version/hash receipt as a successful verification; this directly confirms that F-027 is also encoded as a positive test expectation, not merely an implementation concern.
 - Enumerated the latest Actions runs for the audit branch. For head `42049...`, the CI, Security, and most static-analysis workflows are QUEUED; two optional AI review workflows are SKIPPED. No completed failure or success is yet available for this head. On the immediately preceding head `40738fc5...`, four runs (Status Branch Guard, Containers, Accessibility, Performance) were CANCELLED; these are not test failures and do not provide a valid pass/fail baseline. One older run on `e81af799...` was also cancelled.
@@ -367,24 +396,24 @@ Before ending or pausing any session:
 - No workflow was rerun, no application code changed, and no changes were made to `main`.
 - Next action: continue the CLI evidence-boundary audit (report serialization, output path handling, overwrite/partial-write behavior, and report provenance), then append any substantiated findings and the per-commit Actions failure ledger. The current Actions backlog is still queued, so baseline CI remains NOT RUN/INCOMPLETE.
 
-
 ### 2026-12-20 — CLI DID key custody and identifier review
+
 - Reviewed `cli/commands/did.js` and the current CLI tests. Added F-028 (private PKCS#8 key is serialized in plaintext to the default `did-identity.json`, without encryption or restrictive file creation policy) and F-029 (the purported `did:key:z...` value is produced by truncating Base64URL-encoded PEM text rather than Multicodec(raw public key) + Multibase encoding).
-- F-029 was checked against the W3C Community Group did:key method specification, which defines the identifier as a Multibase encoding of the Multicodec public-key type plus raw public-key bytes: https://w3c-ccg.github.io/did-key-spec/.
+- F-029 was checked against the W3C Community Group did:key method specification, which defines the identifier as a Multibase encoding of the Multicodec public-key type plus raw public-key bytes: <https://w3c-ccg.github.io/did-key-spec/.>
 - These findings affect a core identity workflow. Do not remediate only the display string: key custody and DID derivation must be corrected together, with tests that resolve the DID independently and verify signatures using the resolved public key. RSA support requires an explicit profile/interop decision rather than assuming every generated key type is valid for did:key.
 - No application code or tests were changed or executed in this review step. No Actions reruns were initiated; this remains a static audit finding set.
 - Next: continue examining CLI evidence report generation/provenance and output persistence. Record any additional finding only when the complete dataflow and user-visible claim are substantiated; then refresh the PR Actions ledger and triage any completed failing job logs.
 
-
 ### 2026-12-20 — Forensic report provenance and Actions review
+
 - Added F-030 after reviewing the complete `cli/commands/forensic.js` result path: the saved forensic JSON report lacks a digest binding it to the exact input bytes and lacks report/tool/analyzer/configuration version metadata. The report currently identifies the input by basename, size, and type, while emitting risk scores and forensic signals. The finding recommends a versioned, hash-bound report envelope and deterministic verification tests.
 - Revalidated Actions history across the first two retrieved pages for this branch. No completed `failure`, `timed_out`, or `action_required` result was present in those returned branch runs. The observed terminal outcomes were cancellations (for example, branch-guard/container/accessibility/performance jobs) and skips; many other jobs remained queued. These must not be represented as test failures or passes. This retrieval is not a complete historical export of the repository's entire Actions history.
 - Current PR #674 state at this checkpoint: `448b3c3f7fc9fa59d7f45a795e89c6ce5ad0a3da` head, base `c50e3ffea6efcbb3e8bd1d7d2d22bcac5d170db9`, open/Draft. The branch comparison reports it is synchronized with base (40 commits ahead, 0 behind at the previous comparison checkpoint); re-check the comparison after this documentation commit.
 - No application source code or tests were changed or executed. No failed-job reruns were requested because the branch history inspected so far did not expose a completed failing job to diagnose. Continue monitoring the new head's queue and inspect job logs immediately if any check completes unsuccessfully.
 - Current findings register: F-001 through F-030. Next review: continue CLI evidence packaging and report verification, then prepare remediation sequencing for the critical identity/timestamp/C2PA claims and capture a completed CI baseline before broad code changes.
 
-
 ### 2026-12-20 — CLI output persistence and Actions queue recheck
+
 - Reviewed the shared `cli/utils.js` output helper and timestamp proof writer. Added F-031: output paths are written directly with `writeFileSync`, silently replacing existing destinations and without temporary-file/atomic-replacement handling. Treat this as an artifact-integrity and accidental-data-loss concern; failure-injection and platform-specific behavior remain NOT RUN.
 - Re-read PR #674 metadata. At this checkpoint it is open and Draft, with head `293f6a793e15f1b7fdc56671cd6f2d4c27160de0` and base `c50e3ffea6efcbb3e8bd1d7d2d22bcac5d170db9`. The branch head differs from earlier handoff SHAs; use the live PR head as authoritative and re-check before every subsequent write.
 - Retrieved 41 pull_request workflow runs for that head: 39 queued and 2 skipped at retrieval time; no completed failure or success was returned. This is an incomplete/pending CI state, not a passing baseline. Cancelled runs on earlier heads remain distinct from failures. Re-query the exact head and inspect job logs if any run completes with failure, timed_out, or action_required.
