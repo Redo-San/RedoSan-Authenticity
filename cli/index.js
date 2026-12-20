@@ -319,16 +319,13 @@ program
           proofBytes.length +
           " bytes)",
       );
-      const hasBitcoin = upgraded.attestations.some(
-        (attestation) =>
-          attestation instanceof
-          require("../vendor/opentimestamps.min.js").Notary
-            .BitcoinBlockHeaderAttestation,
-      );
-      if (hasBitcoin) {
-        console.log("Proof now contains a Bitcoin block-header attestation; run timestamp verify to validate it.");
-      } else {
+      if (upgraded.status === "bitcoin_block_header_attestation") {
+        console.log("Proof contains a Bitcoin block-header attestation; run timestamp verify to validate it.");
+      } else if (upgraded.status === "pending_calendar_attestation") {
         console.log("Proof remains pending; it is not yet a verified blockchain timestamp.");
+      } else {
+        console.error("Proof has no supported timestamp attestation.");
+        process.exitCode = 2;
       }
     } catch (error) {
       console.error("Upgrade failed: " + error.message);

@@ -28,6 +28,31 @@ function getOtsClient() {
   ) {
     throw new Error("OpenTimestamps protocol client is not loaded");
   }
+  if (!client.Utils) {
+    throw new Error("OpenTimestamps secure utility API is unavailable");
+  }
+  client.Utils.randBytes = function (length) {
+    if (
+      typeof crypto === "undefined" ||
+      typeof crypto.getRandomValues !== "function"
+    ) {
+      throw new Error(
+        "Cryptographically secure randomness (crypto.getRandomValues) is required",
+      );
+    }
+    var bytes = new Uint8Array(length);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes);
+  };
+  client.Utils.randString = function (length) {
+    var bytes = client.Utils.randBytes(Math.ceil(length / 2));
+    return bytes
+      .map(function (byte) {
+        return byte.toString(16).padStart(2, "0");
+      })
+      .join("")
+      .slice(0, length);
+  };
   if (client.Calendar && client.Calendar.RemoteCalendar) {
     client.Calendar.RemoteCalendar.prototype.timeout = 15000;
   }
@@ -36,6 +61,28 @@ function getOtsClient() {
 
 function otsAttestations(detached) {
   return Array.from(detached.timestamp.allAttestations().values());
+}
+
+function otsAttestationState(attestations, client) {
+  var notary = client.Notary;
+  var hasBitcoin = attestations.some(function (item) {
+    return item instanceof notary.BitcoinBlockHeaderAttestation;
+  });
+  var hasPending = attestations.some(function (item) {
+    return item instanceof notary.PendingAttestation;
+  });
+  var hasUnknown = attestations.some(function (item) {
+    return item instanceof notary.UnknownAttestation;
+  });
+  var hasLitecoin = attestations.some(function (item) {
+    return item instanceof notary.LitecoinBlockHeaderAttestation;
+  });
+  if (hasUnknown || (hasLitecoin && !hasBitcoin)) {
+    return "unsupported_attestation";
+  }
+  if (hasBitcoin) return "bitcoin_block_header_attestation";
+  if (hasPending) return "pending_calendar_attestation";
+  return "hash_matches_only";
 }
 
 /**
@@ -66,10 +113,12 @@ async function upgradeOts(bytes) {
   var parsed = otsParse(bytes);
   var changed = await client.upgrade(parsed.detached);
   var otsBytes = new Uint8Array(parsed.detached.serializeToBytes());
+  var attestations = otsAttestations(parsed.detached);
   return {
     otsBytes: otsBytes,
     changed: !!changed,
-    attestations: otsAttestations(parsed.detached),
+    attestations: attestations,
+    status: otsAttestationState(attestations, client),
   };
 }
 
@@ -115,6 +164,22 @@ async function otsVerifyForFile(fileBytes, otsBytes) {
     };
   }
 
+  var initialState = otsAttestationState(parsed.attestations, client);
+  if (initialState === "unsupported_attestation") {
+    return {
+      status: "unsupported_attestation",
+      fileHash: fileHex,
+      proofHash: proofHex,
+    };
+  }
+  if (initialState === "hash_matches_only") {
+    return {
+      status: "hash_matches_only",
+      fileHash: fileHex,
+      proofHash: proofHex,
+    };
+  }
+
   var original = client.DetachedTimestampFile.fromBytes(
     parsed.detached.fileHashOp,
     fileData,
@@ -133,25 +198,22 @@ async function otsVerifyForFile(fileBytes, otsBytes) {
     };
   }
 
-  var attestations = otsAttestations(parsed.detached);
-  var hasBitcoin = attestations.some(function (attestation) {
-    return (
-      attestation instanceof client.Notary.BitcoinBlockHeaderAttestation
-    );
-  });
-  var hasPending = attestations.some(function (attestation) {
-    return attestation instanceof client.Notary.PendingAttestation;
-  });
-  var hasUnknown = attestations.some(function (attestation) {
-    return attestation instanceof client.Notary.UnknownAttestation;
-  });
-  var hasLitecoin = attestations.some(function (attestation) {
-    return (
-      attestation instanceof client.Notary.LitecoinBlockHeaderAttestation
-    );
-  });
-
-  if (verification && verification.bitcoin) {
+  var finalState = otsAttestationState(
+    otsAttestations(parsed.detached),
+    client,
+  );
+  if (finalState === "unsupported_attestation") {
+    return {
+      status: "unsupported_attestation",
+      fileHash: fileHex,
+      proofHash: proofHex,
+    };
+  }
+  if (
+    verification &&
+    verification.bitcoin &&
+    finalState === "bitcoin_block_header_attestation"
+  ) {
     return {
       status: "verified_blockchain_attestation",
       fileHash: fileHex,
@@ -159,14 +221,7 @@ async function otsVerifyForFile(fileBytes, otsBytes) {
       bitcoin: verification.bitcoin,
     };
   }
-  if (hasUnknown || (hasLitecoin && !hasBitcoin)) {
-    return {
-      status: "unsupported_attestation",
-      fileHash: fileHex,
-      proofHash: proofHex,
-    };
-  }
-  if (hasPending) {
+  if (finalState === "pending_calendar_attestation") {
     return {
       status: "pending_calendar_attestation",
       fileHash: fileHex,
@@ -174,7 +229,10 @@ async function otsVerifyForFile(fileBytes, otsBytes) {
     };
   }
   return {
-    status: hasBitcoin ? "attestation_not_verified" : "hash_matches_only",
+    status:
+      finalState === "bitcoin_block_header_attestation"
+        ? "attestation_not_verified"
+        : "hash_matches_only",
     fileHash: fileHex,
     proofHash: proofHex,
   };
@@ -231,24 +289,23 @@ async function otsCreateForFile(file) {
   });
 
   var attestations = otsAttestations(detached);
-  if (attestations.length === 0) {
+  var status = otsAttestationState(attestations, client);
+  if (
+    status === "unsupported_attestation" ||
+    status === "hash_matches_only"
+  ) {
     throw new Error(
-      "No OpenTimestamps calendar returned a valid commitment. No .ots proof was created; retry later.",
+      "No supported pending-calendar or Bitcoin block-header attestation was returned. No .ots proof was created.",
     );
   }
 
   var otsBytes = new Uint8Array(detached.serializeToBytes());
   otsParse(otsBytes);
-  var complete = attestations.some(function (attestation) {
-    return (
-      attestation instanceof client.Notary.BitcoinBlockHeaderAttestation
-    );
-  });
   return {
     otsBytes: otsBytes,
     hex: hex,
-    complete: complete,
-    pending: !complete,
+    complete: status === "bitcoin_block_header_attestation",
+    pending: status === "pending_calendar_attestation",
   };
 }
 
@@ -372,7 +429,7 @@ async function handleOtsVerify() {
         "✓ Bitcoin block-header attestation VERIFIED.\n\nBlock height: " +
         result.bitcoin.height +
         "\nAttested time: " +
-        new Date(result.bitcoin.timestamp * 1000).toISOString() +
+        new Date(result.bitcoin.attestedTime * 1000).toISOString() +
         "\n\nFile SHA-256: " +
         result.fileHash +
         "\n.ots SHA-256: " +

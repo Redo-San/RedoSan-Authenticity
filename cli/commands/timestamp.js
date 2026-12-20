@@ -8,6 +8,18 @@ const https = require("node:https");
 const { readFileBytes, getFileInfo, fmtSize } = require("../utils");
 const OpenTimestamps = require("../../vendor/opentimestamps.min.js");
 
+if (!OpenTimestamps.Utils) {
+  throw new Error("Bundled OpenTimestamps utility API is unavailable");
+}
+OpenTimestamps.Utils.randBytes = (length) =>
+  Array.from(crypto.randomBytes(length));
+OpenTimestamps.Utils.randString = (length) =>
+  crypto
+    .randomBytes(Math.ceil(length / 2))
+    .toString("hex")
+    .slice(0, length);
+
+
 const VERIFY_TIMEOUT_MS = 15_000;
 const MAX_OTS_RESPONSE_BYTES = 10_000;
 const MAX_EXPLORER_RESPONSE_BYTES = 32_768;
@@ -215,6 +227,28 @@ function getAttestations(detached) {
   return Array.from(detached.timestamp.allAttestations().values());
 }
 
+function getAttestationState(attestations) {
+  const notary = OpenTimestamps.Notary;
+  const hasBitcoin = attestations.some(
+    (item) => item instanceof notary.BitcoinBlockHeaderAttestation,
+  );
+  const hasPending = attestations.some(
+    (item) => item instanceof notary.PendingAttestation,
+  );
+  const hasUnknown = attestations.some(
+    (item) => item instanceof notary.UnknownAttestation,
+  );
+  const hasLitecoin = attestations.some(
+    (item) => item instanceof notary.LitecoinBlockHeaderAttestation,
+  );
+  if (hasUnknown || (hasLitecoin && !hasBitcoin)) {
+    return "unsupported_attestation";
+  }
+  if (hasBitcoin) return "bitcoin_block_header_attestation";
+  if (hasPending) return "pending_calendar_attestation";
+  return "hash_matches_only";
+}
+
 /**
  * Deserialize a complete OpenTimestamps proof using the protocol client.
  * A header + hash prefix is not a valid proof and is rejected by the parser.
@@ -254,6 +288,7 @@ async function upgradeOts(bytes) {
     bytes: new Uint8Array(upgradedBytes),
     changed: !!changed,
     attestations: upgraded.attestations,
+    status: getAttestationState(upgraded.attestations),
   };
 }
 
@@ -297,9 +332,13 @@ async function runCreate(filePath, opts) {
   });
 
   const attestations = getAttestations(detached);
-  if (attestations.length === 0) {
+  const attestationState = getAttestationState(attestations);
+  if (
+    attestationState === "unsupported_attestation" ||
+    attestationState === "hash_matches_only"
+  ) {
     throw new Error(
-      "No OpenTimestamps calendar returned a valid commitment. No .ots proof was written; retry later.",
+      "No supported pending-calendar or Bitcoin block-header attestation was returned. No .ots proof was written.",
     );
   }
 
@@ -311,11 +350,8 @@ async function runCreate(filePath, opts) {
 
   fs.writeFileSync(outputPath, proofBytes);
 
-  const hasBitcoinAttestation = attestations.some(
-    (attestation) =>
-      attestation instanceof
-      OpenTimestamps.Notary.BitcoinBlockHeaderAttestation,
-  );
+  const hasBitcoinAttestation =
+    attestationState === "bitcoin_block_header_attestation";
   console.log("\n✓ OpenTimestamps proof created");
   console.log("File: " + info.name);
   console.log("SHA-256: " + hash.toString("hex"));
@@ -377,45 +413,21 @@ async function runVerify(filePath, opts) {
     throw new Error("HASH MISMATCH: file bytes do not match the OTS commitment.");
   }
 
-  const pending = parsed.attestations.some(
-    (attestation) =>
-      attestation instanceof OpenTimestamps.Notary.PendingAttestation,
-  );
-  const unknown = parsed.attestations.some(
-    (attestation) =>
-      attestation instanceof OpenTimestamps.Notary.UnknownAttestation,
-  );
-  const bitcoin = parsed.attestations.some(
-    (attestation) =>
-      attestation instanceof
-      OpenTimestamps.Notary.BitcoinBlockHeaderAttestation,
-  );
-  const litecoin = parsed.attestations.some(
-    (attestation) =>
-      attestation instanceof
-      OpenTimestamps.Notary.LitecoinBlockHeaderAttestation,
-  );
-
-  if (unknown || (litecoin && !bitcoin)) {
+  const initialState = getAttestationState(parsed.attestations);
+  if (initialState === "unsupported_attestation") {
     console.log(
-      "\nNOT VERIFIED: the proof contains an attestation type this client cannot validate.",
+      "\\nNOT VERIFIED: the proof contains an attestation type this CLI cannot validate.",
     );
     process.exitCode = 2;
     return { status: "unsupported_attestation" };
   }
-
-  if (!bitcoin) {
-    const status = pending
-      ? "pending_calendar_attestation"
-      : "hash_matches_only";
+  if (initialState === "hash_matches_only") {
     console.log(
-      pending
-        ? "\nPENDING: file hash matches, but the proof has no verified Bitcoin block-header attestation yet."
-        : "\nHASH MATCH ONLY: file bytes match the commitment, but no timestamp attestation was found.",
+      "\\nHASH MATCH ONLY: file bytes match the commitment, but no timestamp attestation was found.",
     );
     console.log("A matching hash alone does not prove when the file existed.");
     process.exitCode = 2;
-    return { status, hash: fileHash.toString("hex") };
+    return { status: "hash_matches_only" };
   }
 
   const original = OpenTimestamps.DetachedTimestampFile.fromBytes(
@@ -431,7 +443,7 @@ async function runVerify(filePath, opts) {
     );
   } catch (error) {
     console.error(
-      "\nNOT VERIFIED: the attestation could not be validated: " +
+      "\\nNOT VERIFIED: the attestation could not be validated: " +
         error.message,
     );
     console.error(
@@ -441,19 +453,37 @@ async function runVerify(filePath, opts) {
     return { status: "verification_unavailable", error: error.message };
   }
 
-  if (!verification || !verification.bitcoin) {
+  const finalState = getAttestationState(getAttestations(parsed.detached));
+  if (finalState === "unsupported_attestation") {
     console.log(
-      "\nNOT VERIFIED: no Bitcoin block-header attestation was successfully validated.",
+      "\\nNOT VERIFIED: the upgraded proof contains an unsupported attestation type.",
     );
     process.exitCode = 2;
-    return { status: "attestation_not_verified" };
+    return { status: "unsupported_attestation" };
+  }
+  if (
+    !verification ||
+    !verification.bitcoin ||
+    finalState !== "bitcoin_block_header_attestation"
+  ) {
+    const status =
+      finalState === "pending_calendar_attestation"
+        ? "pending_calendar_attestation"
+        : "attestation_not_verified";
+    console.log(
+      status === "pending_calendar_attestation"
+        ? "\\nPENDING: file hash matches, but no Bitcoin block-header attestation has been verified."
+        : "\\nNOT VERIFIED: no Bitcoin block-header attestation was successfully validated.",
+    );
+    process.exitCode = 2;
+    return { status };
   }
 
   const block = verification.bitcoin;
-  console.log("\n✓ Bitcoin block-header attestation verified");
+  console.log("\\n✓ Bitcoin block-header attestation verified");
   console.log("Block height: " + block.height);
   console.log(
-    "Attested time: " + new Date(block.timestamp * 1000).toISOString(),
+    "Attested time: " + new Date(block.attestedTime * 1000).toISOString(),
   );
   console.log(
     "Verification backend: Blockstream Esplora light-client block-header lookup.",
@@ -465,4 +495,4 @@ async function runVerify(filePath, opts) {
   return { status: "verified_blockchain_attestation", bitcoin: block };
 }
 
-module.exports = { runTimestamp, upgradeOts, otsParse, runCreate, runVerify };
+module.exports = { runTimestamp, upgradeOts, otsParse, runCreate, runVerify, getAttestationState };

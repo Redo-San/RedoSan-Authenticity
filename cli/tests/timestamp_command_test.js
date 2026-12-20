@@ -160,7 +160,7 @@ describe("OpenTimestamps CLI — verify", () => {
       fs.writeFileSync(proofPath, makeProof(bytes, "bitcoin"));
       const originalVerify = OpenTimestamps.verify;
       OpenTimestamps.verify = async () => ({
-        bitcoin: { height: 840000, timestamp: 1710000000 },
+        bitcoin: { height: 840000, attestedTime: 1710000000 },
       });
       try {
         const { value: result, exitCode } = await quietly(() =>

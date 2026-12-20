@@ -160,7 +160,7 @@ describe("Timestamp — attestation verification", () => {
     const client = globalThis.OpenTimestamps;
     const originalVerify = client.verify;
     client.verify = async () => ({
-      bitcoin: { height: 840000, timestamp: 1710000000 },
+      bitcoin: { height: 840000, attestedTime: 1710000000 },
     });
     try {
       const bytes = new TextEncoder().encode("bitcoin verify fixture");
