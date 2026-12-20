@@ -7,7 +7,7 @@ const { commitFileAtomic } = require("../utils");
  * Convert a media file without invoking a shell or exposing the destination
  * until a complete staged output is ready.
  * @param {string} filePath - Input file path.
- * @param {{format?: string, output?: string, force?: boolean}} opts - Conversion options.
+ * @param {object} opts - Conversion options.
  * @returns {Promise<void>}
  */
 async function runConverter(filePath, opts) {
@@ -104,7 +104,7 @@ async function runConverter(filePath, opts) {
       } catch {
         fs.rmSync(stagedPath, { force: true });
         throw new Error(
-          "FFmpeg conversion is unavailable or failed. Install FFmpeg and verify the input format.",
+          "FFmpeg unavailable or conversion failed; check FFmpeg and the input.",
         );
       }
     }
@@ -121,7 +121,10 @@ async function runConverter(filePath, opts) {
       try {
         fs.rmSync(stagingDirectory, { recursive: true, force: true });
       } catch (cleanupError) {
-        console.error("Temporary conversion directory cleanup failed: " + cleanupError.message);
+        console.error(
+          "Temporary conversion directory cleanup failed: " +
+            cleanupError.message,
+        );
       }
     }
   }

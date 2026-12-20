@@ -94,7 +94,9 @@ describe("Converter Command — runConverter", () => {
     assert.ok(cmd.errLines.some((line) => line.includes("Target format")));
   });
 
-  it("uses the sharp CLI with an argument array and commits the staged output", async () => {
+  it(
+    "uses the sharp CLI with an argument array and commits the staged output",
+    async () => {
     const cmd = loadCmd({
       existsSync: (candidate) =>
         candidate === path.resolve("input.jpg") || candidate.includes("sharp"),
@@ -105,7 +107,10 @@ describe("Converter Command — runConverter", () => {
     });
     assert.equal(cmd.execCalls.length, 1);
     assert.ok(cmd.execCalls[0].command.includes("sharp"));
-    assert.deepEqual(Array.from(cmd.execCalls[0].args).slice(0, 2), ["-i", path.resolve("input.jpg")]);
+    assert.deepEqual(
+      Array.from(cmd.execCalls[0].args).slice(0, 2),
+      ["-i", path.resolve("input.jpg")],
+    );
     assert.equal(cmd.commitCalls.length, 1);
     assert.equal(cmd.commitCalls[0].outputPath, "/tmp/output.webp");
     assert.equal(cmd.commitCalls[0].options.force, false);
@@ -214,7 +219,8 @@ describe("Converter Command — runConverter", () => {
   it("cleans its staging directory after a successful commit", async () => {
     const removed = [];
     const cmd = loadCmd({
-      existsSync: (candidate) => candidate.includes("sharp"),
+      existsSync: (candidate) =>
+        candidate === path.resolve("input.jpg") || candidate.includes("sharp"),
       rmSync: (...args) => removed.push(args),
     });
     await cmd.runConverter("input.jpg", {
