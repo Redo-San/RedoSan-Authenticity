@@ -349,3 +349,11 @@ Before ending or pausing any session:
 - Added F-027 at Critical priority. This finding should be treated as a first remediation candidate because it can produce a false positive in a core evidence workflow.
 - No source changes or tests executed. Parser reproduction and official-client interoperability remain NOT RUN.
 - The audit register now contains F-001 through F-027. The next checkpoint is to revalidate the PR head and Actions state, then complete report output and CLI evidence-boundary review before preparing a prioritized remediation proposal.
+
+
+### 2026-12-20 — Repository synchronization checkpoint
+- Latest PR #674 head after this audit update: `40738fc5c16f9f4ee2d70c7910f283b2d9900227`; PR remains open and Draft, with exactly the two audit documents changed.
+- `main` advanced to `c50e3ffea6efcbb3e8bd1d7d2d22bcac5d170db9` via one commit that changes only `package.json` test-script wiring. The audit branch is therefore now 1 commit behind and 35 commits ahead; GitHub currently reports the PR as mergeable with state `behind`.
+- No pull_request workflow runs were returned for the latest audit head. The previously observed large queued Actions backlog remains the last concrete run-state evidence; no successful CI baseline is available.
+- Before any source remediation, reconcile the one-commit `main` update into the audit/remediation work branch and rerun/retrigger the required baseline. No synchronization merge was performed in this checkpoint, and no changes were made to `main`.
+- The findings register currently contains F-001 through F-027.
