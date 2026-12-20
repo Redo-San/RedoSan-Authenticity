@@ -15,7 +15,6 @@ async function runConverter(filePath, opts) {
   const absPath = path.resolve(filePath);
   try {
     // The CLI intentionally validates a caller-selected local input path.
-    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Input paths are explicit CLI arguments.
     await fs.promises.access(absPath);
   } catch (error) {
     if (error.code !== "ENOENT") throw error;

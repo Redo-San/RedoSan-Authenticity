@@ -558,3 +558,13 @@ Before ending or pausing any session:
 - Raw-header validation checkpoint: the first Actions run passed 924/924 CLI tests on Node 24 and Node 26 and passed Prettier, CSpell, Markdownlint, Gitleaks, and Reviewdog. ESLint found two new `unicorn/no-array-reverse` errors because reversing the SHA256d byte array mutated it. Both paths were changed to use `toReversed()`; CI/ESLint must be rerun on the corrected head.
 
 - The first ESLint correction used `toReversed()` on a Node Buffer digest; Node returns a plain Uint8Array from that method, whose `toString("hex")` is not hexadecimal. Node 26's raw-header integration test exposed this. The CLI now explicitly wraps the non-mutating reversed bytes in `Buffer.from(...)` before hex encoding. This preserves the non-mutating rule and the exact Bitcoin display-hash representation; fresh Actions validation is required.
+
+
+### 2026-12-20 — Final unresolved review-thread cleanup
+
+- Rechecked PR #674 at head `33e1596a6e8eddd9593ff31c73777d34baebab4f`; all 44 reported pull-request checks were completed successfully, but five inline review threads remained unresolved.
+- Confirmed the CodeQL URL-substring finding was already corrected in `cli/tests/timestamp_test.js`: the test extracts the URL, parses it, and asserts the exact HTTPS hostname and absence of credentials/port. The hostile lookalike-host cases remain covered.
+- Removed a duplicated ESLint suppression in `cli/utils.js` and an obsolete suppression in `cli/commands/converter.js`; no rule is disabled to hide an active finding.
+- Replaced the browser Bitcoin-header byte-fill loop with a bounded `Uint8Array.from` conversion after strict 160-hex-character validation, avoiding a dynamic indexed write flagged by `security/detect-object-injection`.
+- Replaced the CLI block-hash string inequality with `crypto.timingSafeEqual` over the two already validated 32-byte hexadecimal hashes. The compared values are public block identifiers; the change also makes the comparison semantics explicit and removes the Reviewdog timing-attack diagnostic.
+- Validation for this follow-up: NOT RUN yet. A single consolidated commit will be created; fresh GitHub Actions results are required before marking these review threads closed or claiming the follow-up is green.

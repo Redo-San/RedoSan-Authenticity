@@ -227,7 +227,12 @@ OpenTimestamps.verifyAttestation = function (attestation, msg, options) {
           .digest()
           .toReversed(),
       ).toString("hex");
-      if (blockHash !== hash) {
+      if (
+        !crypto.timingSafeEqual(
+          Buffer.from(blockHash, "hex"),
+          Buffer.from(hash, "hex"),
+        )
+      ) {
         throw new Error(
           "Bitcoin block header hash does not match the indexed block hash",
         );

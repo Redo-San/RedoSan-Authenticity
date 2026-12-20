@@ -268,10 +268,9 @@ async function verifyOtsBitcoinHeader(entry) {
   if (!/^[0-9a-f]{160}$/i.test(headerHex)) {
     throw new Error("Esplora returned an invalid 80-byte Bitcoin header");
   }
-  var header = new Uint8Array(80);
-  for (var i = 0; i < 80; i++) {
-    header[i] = parseInt(headerHex.slice(i * 2, i * 2 + 2), 16);
-  }
+  var header = Uint8Array.from(headerHex.match(/.{2}/g), function (byte) {
+    return Number.parseInt(byte, 16);
+  });
   var firstHash = new Uint8Array(
     await crypto.subtle.digest("SHA-256", header),
   );

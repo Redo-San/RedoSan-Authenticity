@@ -15,8 +15,6 @@ function readFileBytes(filePath) {
   const absPath = path.resolve(filePath);
   // The CLI caller explicitly selects this local input path.
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- Explicit CLI input paths are required for file-reading commands.
-  // The CLI caller explicitly selects this local input path.
-  // eslint-disable-next-line security/detect-non-literal-fs-filename -- Explicit CLI input paths are required for file-reading commands.
   if (!fs.existsSync(absPath)) {
     throw new Error(`File not found: ${absPath}`);
   }
