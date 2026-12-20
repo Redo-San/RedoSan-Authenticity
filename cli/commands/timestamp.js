@@ -37,7 +37,7 @@ const MAX_EXPLORER_RESPONSE_BYTES = 32_768;
  * @param {Record<string, string>} headers - Request headers.
  * @param {number} timeout - Request timeout in milliseconds.
  * @param {number} maxBytes - Maximum accepted response size.
- * @param {number} [redirects=0] - Redirects already followed.
+ * @param {number} [redirects] - Redirects already followed; defaults to zero.
  * @returns {Promise<Buffer>} Complete response body.
  */
 function requestHttps(url, method, body, headers, timeout, maxBytes, redirects) {
@@ -299,7 +299,7 @@ function getAttestationEntries(detached) {
  * Verify each Bitcoin block-header attestation against its own message.
  * @param {object} detached - Parsed detached timestamp file.
  * @param {object} options - Bounded Esplora verification options.
- * @returns {Promise<{bitcoin?: {timestamp: number, attestedTime: number, height: number}}>}
+ * @returns {Promise<{bitcoin?: {timestamp: number, attestedTime: number, height: number}}>} Verified Bitcoin block evidence, or an empty result.
  */
 async function verifyTimestampEntries(detached, options) {
   const notary = OpenTimestamps.Notary;
@@ -383,7 +383,7 @@ function getAttestationState(attestations) {
  * Deserialize a complete OpenTimestamps proof using the protocol client.
  * A header + hash prefix is not a valid proof and is rejected by the parser.
  * @param {Uint8Array|ArrayBuffer|Buffer|number[]} bytes - Serialized OpenTimestamps proof.
- * @returns {{hash: Uint8Array, tag: number, detached: object, attestations: Array<object>}}
+ * @returns {{hash: Uint8Array, tag: number, detached: object, attestations: Array<object>}} Parsed proof and its commitment digest.
  */
 function otsParse(bytes) {
   const data =
@@ -407,7 +407,7 @@ function otsParse(bytes) {
  * Upgrade an existing OTS proof through the calendar URI(s) embedded in it.
  * Returns the fully serialized proof, not a raw digest or calendar fragment.
  * @param {Uint8Array|ArrayBuffer|Buffer|number[]} bytes - Existing serialized proof.
- * @returns {Promise<{bytes: Uint8Array, changed: boolean, attestations: Array<object>, status: string}>}
+ * @returns {Promise<{bytes: Uint8Array, changed: boolean, attestations: Array<object>, status: string}>} Serialized upgraded proof and resulting attestation state.
  */
 async function upgradeOts(bytes) {
   const parsed = otsParse(bytes);

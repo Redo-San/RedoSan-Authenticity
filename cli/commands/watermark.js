@@ -8,8 +8,6 @@ const { createCanvas, loadImage, ImageData } = require("canvas");
 const {
   readFileBytes,
   getFileInfo,
-  fmtSize,
-  saveImageData,
   validateFile,
   stripC2PA,
   writeFileAtomic,

@@ -534,3 +534,9 @@ Before ending or pausing any session:
 - Replaced the browser lookup with the explicit `globalThis.OpenTimestamps || null` access, added return descriptions to the affected OpenTimestamps JSDoc, and explicitly exposed the UI handlers on `globalThis.window` so their HTML event-handler use is visible to static analysis.
 - Replaced the temporary iterator spread with `Object.keys(core.algorithms)`, removed unused pixel-injection imports/metadata, and routed extracted output paths through the shared path resolver.
 - First-run validation: CodeQL, Semgrep, JavaScript syntax, Prettier, Markdownlint, Spell Check, PR title, branch name, and PR-size-label checks passed. ESLint Review failed on the two errors above and is being rerun; CLI suite and the remaining asynchronous checks were still in progress at the time of this entry.
+
+### 2026-12-20 — Reviewdog follow-up cleanup
+
+- The first Reviewdog pass identified additional non-blocking diagnostics in the changed files after the two blocking ESLint errors were isolated: missing return descriptions on timestamp helpers, a default value embedded in a JSDoc parameter, unused watermark imports, and filesystem-input calls that are necessarily parameterized by explicit CLI paths.
+- Added the missing return/parameter documentation, removed unused imports, and placed narrowly scoped security-rule annotations only on the explicit CLI input reads. The shared output-path writer remains protected by exclusive staging and atomic publication; no global lint rule was disabled.
+- The first CLI matrix completed successfully on Node 24 and Node 26 with 922 tests passing per run. CodeQL, Semgrep, Markdownlint, CSpell, Spell Check, Prettier, JavaScript syntax, PR title, branch-name, PR-size-label, Knip, and Reviewdog service runs passed. The ESLint Review and aggregate Lint failures were from the first head and are being rechecked on the follow-up commits; CI unit jobs were still running at the time of this entry.

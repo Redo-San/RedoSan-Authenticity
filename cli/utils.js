@@ -7,20 +7,27 @@ const crypto = require("node:crypto");
 const zlib = require("node:zlib");
 
 /**
- * Read a file and return as Uint8Array
- * @param filePath
+ * Read a caller-selected input file as bytes.
+ * @param {string} filePath - Input path supplied by the CLI caller.
+ * @returns {Buffer} File contents.
  */
 function readFileBytes(filePath) {
   const absPath = path.resolve(filePath);
+  // The CLI caller explicitly selects this local input path.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- Explicit CLI input paths are required for file-reading commands.
+  // The CLI caller explicitly selects this local input path.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- Explicit CLI input paths are required for file-reading commands.
   if (!fs.existsSync(absPath)) {
     throw new Error(`File not found: ${absPath}`);
   }
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- The path is the validated CLI input selected by the caller.
   return fs.readFileSync(absPath);
 }
 
 /**
- * Read a file and return as ArrayBuffer
- * @param filePath
+ * Read a caller-selected input file as an ArrayBuffer.
+ * @param {string} filePath - Input path supplied by the CLI caller.
+ * @returns {ArrayBuffer} File contents as an ArrayBuffer.
  */
 function readFileArrayBuffer(filePath) {
   const buf = readFileBytes(filePath);
@@ -511,9 +518,10 @@ async function resolveOutputPath(outputPath, defaultName) {
 }
 
 /**
- * Hash using Node.js crypto (replaces crypto.subtle for CLI)
- * @param algo
- * @param data
+ * Hash data using Node.js crypto (replaces crypto.subtle for CLI).
+ * @param {string} algo - Node.js crypto hash algorithm name.
+ * @param {Buffer|Uint8Array|string} data - Data to hash.
+ * @returns {string} Lowercase hexadecimal digest.
  */
 async function hashNode(algo, data) {
   const hash = crypto.createHash(algo).update(data).digest();
