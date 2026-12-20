@@ -224,3 +224,109 @@ describe("OpenTimestamps CLI — upgrade", () => {
     }
   });
 });
+
+
+describe("OpenTimestamps CLI — native HTTPS adapters", () => {
+  it("uses native HTTPS to deserialize a calendar submit response", async () => {
+    const https = require("node:https");
+    const EventEmitter = require("node:events");
+    const digest = Buffer.alloc(32, 0x37);
+    const detached = OpenTimestamps.DetachedTimestampFile.fromHash(
+      new OpenTimestamps.Ops.OpSHA256(),
+      new Uint8Array(digest),
+    );
+    detached.timestamp.attestations.push(
+      new OpenTimestamps.Notary.PendingAttestation(
+        "https://a.pool.opentimestamps.org",
+      ),
+    );
+    const serialized = Buffer.from(detached.serializeToBytes());
+    const responseBytes = serialized.subarray(65);
+    const originalRequest = https.request;
+    let requestedUrl;
+    https.request = (url, options, callback) => {
+      requestedUrl = url.href;
+      const req = new EventEmitter();
+      req.write = () => {};
+      req.end = () => {
+        const res = new EventEmitter();
+        res.statusCode = 200;
+        res.headers = {};
+        callback(res);
+        process.nextTick(() => {
+          res.emit("data", responseBytes);
+          res.emit("end");
+        });
+      };
+      req.destroy = (error) => {
+        if (error) process.nextTick(() => req.emit("error", error));
+      };
+      return req;
+    };
+    try {
+      const remote = new OpenTimestamps.Calendar.RemoteCalendar(
+        "https://a.pool.opentimestamps.org",
+      );
+      const timestamp = await remote.submit(Array.from(digest));
+      assert.equal(requestedUrl, "https://a.pool.opentimestamps.org/digest");
+      assert.equal(timestamp.msg.length, 32);
+      assert.equal(timestamp.attestations.length, 1);
+    } finally {
+      https.request = originalRequest;
+    }
+  });
+
+  it("verifies a Bitcoin attestation against the Esplora merkle root and time", async () => {
+    const https = require("node:https");
+    const EventEmitter = require("node:events");
+    const digest = Buffer.alloc(32, 0x42);
+    const merkleRoot = Buffer.from(digest).reverse().toString("hex");
+    const blockHash = "ab".repeat(32);
+    const responses = [
+      Buffer.from(blockHash),
+      Buffer.from(JSON.stringify({
+        id: blockHash,
+        height: 840000,
+        merkle_root: merkleRoot,
+        timestamp: 1710000000,
+      })),
+    ];
+    const requested = [];
+    const originalRequest = https.request;
+    https.request = (url, options, callback) => {
+      requested.push(url.href);
+      const req = new EventEmitter();
+      req.write = () => {};
+      req.end = () => {
+        const res = new EventEmitter();
+        res.statusCode = 200;
+        res.headers = {};
+        callback(res);
+        process.nextTick(() => {
+          res.emit("data", responses.shift());
+          res.emit("end");
+        });
+      };
+      req.destroy = (error) => {
+        if (error) process.nextTick(() => req.emit("error", error));
+      };
+      return req;
+    };
+    try {
+      const attestation =
+        new OpenTimestamps.Notary.BitcoinBlockHeaderAttestation(840000);
+      const result = await OpenTimestamps.verifyAttestation(
+        attestation,
+        Array.from(digest),
+        { timeout: 100 },
+      );
+      assert.equal(result.chain, "bitcoin");
+      assert.equal(result.height, 840000);
+      assert.equal(result.attestedTime, 1710000000);
+      assert.ok(requested[0].endsWith("/api/block-height/840000"));
+      assert.ok(requested[1].includes("/api/block/" + blockHash));
+    } finally {
+      https.request = originalRequest;
+    }
+  });
+});

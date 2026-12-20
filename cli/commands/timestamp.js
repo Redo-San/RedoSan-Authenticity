@@ -4,10 +4,201 @@
 const path = require("node:path");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
+const https = require("node:https");
 const { readFileBytes, getFileInfo, fmtSize } = require("../utils");
 const OpenTimestamps = require("../../vendor/opentimestamps.min.js");
 
 const VERIFY_TIMEOUT_MS = 15_000;
+const MAX_OTS_RESPONSE_BYTES = 10_000;
+const MAX_EXPLORER_RESPONSE_BYTES = 32_768;
+
+function requestHttps(url, method, body, headers, timeout, maxBytes, redirects) {
+  const target = url instanceof URL ? url : new URL(url);
+  const redirectCount = redirects || 0;
+  if (target.protocol !== "https:") {
+    return Promise.reject(new Error("Only HTTPS OTS endpoints are permitted"));
+  }
+  if (redirectCount > 3) {
+    return Promise.reject(new Error("Too many HTTPS redirects"));
+  }
+  const requestHeaders = Object.assign({}, headers || {});
+  if (body && body.length) requestHeaders["Content-Length"] = body.length;
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      target,
+      {
+        method,
+        headers: requestHeaders,
+        timeout: timeout || VERIFY_TIMEOUT_MS,
+      },
+      (res) => {
+        const status = res.statusCode || 0;
+        if (status >= 300 && status < 400 && res.headers.location) {
+          res.resume();
+          const redirected = new URL(res.headers.location, target);
+          if (
+            redirected.protocol !== "https:" ||
+            redirected.origin !== target.origin
+          ) {
+            reject(new Error("Refusing non-HTTPS or cross-origin redirect"));
+            return;
+          }
+          requestHttps(
+            redirected,
+            method,
+            body,
+            headers,
+            timeout,
+            maxBytes,
+            redirectCount + 1,
+          ).then(resolve, reject);
+          return;
+        }
+        const chunks = [];
+        let size = 0;
+        res.on("data", (chunk) => {
+          size += chunk.length;
+          if (size > maxBytes) {
+            req.destroy(new Error("HTTPS response exceeded size limit"));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on("end", () => {
+          const response = Buffer.concat(chunks);
+          if (status >= 200 && status < 300) {
+            resolve(response);
+          } else {
+            reject(
+              new Error(
+                "HTTPS " +
+                  status +
+                  ": " +
+                  response.toString("utf8").slice(0, 200),
+              ),
+            );
+          }
+        });
+      },
+    );
+    req.on("error", reject);
+    req.on("timeout", () => req.destroy(new Error("HTTPS request timeout")));
+    if (body && body.length) req.write(Buffer.from(body));
+    req.end();
+  });
+}
+
+if (OpenTimestamps.Calendar && OpenTimestamps.Calendar.RemoteCalendar) {
+  const remote = OpenTimestamps.Calendar.RemoteCalendar.prototype;
+  remote.submit = function (digest) {
+    return requestHttps(
+      new URL("/digest", this.url),
+      "POST",
+      Buffer.from(digest),
+      this.headers,
+      VERIFY_TIMEOUT_MS,
+      MAX_OTS_RESPONSE_BYTES,
+    ).then((body) => {
+      const context = new OpenTimestamps.Context.StreamDeserialization(body);
+      const timestamp = OpenTimestamps.Timestamp.deserialize(
+        context,
+        Array.from(digest),
+      );
+      context.assertEof();
+      return timestamp;
+    });
+  };
+  remote.getTimestamp = function (commitment) {
+    const digestHex = OpenTimestamps.Utils.bytesToHex(commitment);
+    return requestHttps(
+      new URL("/timestamp/" + digestHex, this.url),
+      "GET",
+      null,
+      this.headers,
+      VERIFY_TIMEOUT_MS,
+      MAX_OTS_RESPONSE_BYTES,
+    ).then((body) => {
+      const context = new OpenTimestamps.Context.StreamDeserialization(body);
+      const timestamp = OpenTimestamps.Timestamp.deserialize(
+        context,
+        Array.from(commitment),
+      );
+      context.assertEof();
+      return timestamp;
+    });
+  };
+}
+
+OpenTimestamps.verifyAttestation = function (attestation, msg, options) {
+  const notary = OpenTimestamps.Notary;
+  const opts = options || {};
+  if (attestation instanceof notary.PendingAttestation) {
+    return Promise.reject(new Error("PendingAttestation"));
+  }
+  if (attestation instanceof notary.UnknownAttestation) {
+    return Promise.reject(new Error("UnknownAttestation"));
+  }
+  if (attestation instanceof notary.LitecoinBlockHeaderAttestation) {
+    return Promise.reject(
+      new Error("Litecoin attestation verification is unsupported"),
+    );
+  }
+  if (!(attestation instanceof notary.BitcoinBlockHeaderAttestation)) {
+    return Promise.reject(new Error("Unsupported OpenTimestamps attestation"));
+  }
+
+  const base = new URL(
+    (opts.esplora && opts.esplora.url) || "https://blockstream.info/api",
+  );
+  if (base.protocol !== "https:") {
+    return Promise.reject(new Error("Esplora endpoint must use HTTPS"));
+  }
+  const apiBase = base.href.replace(/\/+$/, "");
+  const timeout = opts.timeout || VERIFY_TIMEOUT_MS;
+  return requestHttps(
+    apiBase + "/block-height/" + attestation.height,
+    "GET",
+    null,
+    { Accept: "text/plain" },
+    timeout,
+    4096,
+  )
+    .then((body) => {
+      const hash = body.toString("utf8").trim();
+      if (!/^[0-9a-f]{64}$/i.test(hash)) {
+        throw new Error("Esplora returned an invalid block hash");
+      }
+      return requestHttps(
+        apiBase + "/block/" + hash,
+        "GET",
+        null,
+        { Accept: "application/json" },
+        timeout,
+        MAX_EXPLORER_RESPONSE_BYTES,
+      ).then((blockBytes) => ({ hash, blockBytes }));
+    })
+    .then(({ hash, blockBytes }) => {
+      const block = JSON.parse(blockBytes.toString("utf8"));
+      if (
+        !block ||
+        block.id !== hash ||
+        block.height !== attestation.height ||
+        !/^[0-9a-f]{64}$/i.test(block.merkle_root || "") ||
+        !Number.isSafeInteger(block.timestamp)
+      ) {
+        throw new Error("Esplora returned an invalid or mismatched block header response");
+      }
+      const attestedTime = attestation.verifyAgainstBlockheader(
+        msg.slice().reverse(),
+        { merkleroot: block.merkle_root, time: block.timestamp },
+      );
+      return {
+        attestedTime,
+        chain: "bitcoin",
+        height: attestation.height,
+      };
+    });
+};
 
 // The upstream client reads this.timeout from RemoteCalendar instances. Its
 // constructor does not assign a default, so set a bounded timeout on the class.
@@ -265,10 +456,10 @@ async function runVerify(filePath, opts) {
     "Attested time: " + new Date(block.timestamp * 1000).toISOString(),
   );
   console.log(
-    "Verification backend: local Bitcoin Core when configured; otherwise an Esplora light-client block-header lookup.",
+    "Verification backend: Blockstream Esplora light-client block-header lookup.",
   );
   console.log(
-    "A remote explorer supplies the header; this is not an independent full-node consensus check.",
+    "A remote explorer supplies the block header; this is not an independent full-node consensus check.",
   );
   process.exitCode = 0;
   return { status: "verified_blockchain_attestation", bitcoin: block };

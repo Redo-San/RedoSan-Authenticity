@@ -377,7 +377,7 @@ async function handleOtsVerify() {
         result.fileHash +
         "\n.ots SHA-256: " +
         result.proofHash +
-        "\n\nVerification used local Bitcoin Core when configured; otherwise an Esplora light-client block-header lookup. A remote explorer is not an independent full-node consensus check.";
+        "\n\nVerification used an Esplora light-client block-header lookup. A remote explorer is not an independent full-node consensus check.";
     } else if (result.status === "pending_calendar_attestation") {
       message =
         "PENDING: The file hash matches the proof, but no Bitcoin block-header attestation has been verified. This is not a verified blockchain timestamp.\n\nFile SHA-256: " +
