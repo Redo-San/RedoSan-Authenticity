@@ -22,7 +22,7 @@ function loadCmd(mocks) {
   };
 
   const mockCP = {
-    execSync: mocks.execSync || (() => Buffer.from("")),
+    execFileSync: mocks.execFileSync || (() => Buffer.from("")),
   };
 
   const mockSharp =
@@ -125,7 +125,7 @@ describe("Converter Command — runConverter", () => {
       copyFileSync: (src, dst) => {
         copyCalled = true;
       },
-      execSync: () => {
+      execFileSync: () => {
         throw new Error("command not found");
       },
       // sharp CLI bin not found, require('sharp') also fails
@@ -178,9 +178,13 @@ describe("Converter Command — runConverter", () => {
       sharp: () => {
         throw new Error("sharp not installed");
       },
-      execSync: (cmdStr) => {
-        if (cmdStr.includes("magick")) return Buffer.from("ok");
-        return Buffer.from("");
+      execFileSync: (file, args) => {
+        assert.equal(file, "magick");
+        assert.deepEqual(Array.from(args), [
+          path.resolve("test.jpg"),
+          path.resolve("test.png"),
+        ]);
+        return Buffer.from("ok");
       },
     });
 
@@ -191,27 +195,28 @@ describe("Converter Command — runConverter", () => {
     assert.equal(cmd.exitCode(), null, "Should not exit with error");
   });
 
-  it("should try sharp CLI binary first", async () => {
+  it("should pass ImageMagick paths as separate arguments", async () => {
+    let receivedArgs;
     const cmd = loadCmd({
-      existsSync: (p) => {
-        // Sharp CLI bin DOES exist
-        if (typeof p === "string" && p.includes("sharp")) return true;
-        return true;
+      existsSync: (p) => typeof p === "string" && p.includes("input ;"),
+      sharp: () => {
+        throw new Error("sharp not installed");
       },
-      execSync: (cmdStr) => {
-        if (cmdStr.includes("sharp")) return Buffer.from("ok");
-        return Buffer.from("");
+      execFileSync: (file, args) => {
+        assert.equal(file, "magick");
+        receivedArgs = Array.from(args);
+        return Buffer.from("ok");
       },
     });
 
-    try {
-      await cmd.runConverter("test.jpg", { format: "png" });
-    } catch (e) {
-      // expected?
-    }
-
-    // Either sharp CLI or sharp npm used
-    assert.ok(cmd.logLines.length > 0);
+    await cmd.runConverter("input ; touch marker.jpg", {
+      format: "png",
+      output: "output ; touch marker.png",
+    });
+    assert.deepEqual(receivedArgs, [
+      path.resolve("input ; touch marker.jpg"),
+      path.resolve("output ; touch marker.png"),
+    ]);
   });
 
   it("should handle non-image formats via ffmpeg CLI", async () => {
@@ -220,9 +225,14 @@ describe("Converter Command — runConverter", () => {
         // ffmpeg.min.js does not exist
         return typeof p === "string" && p.includes("test.mp4");
       },
-      execSync: (cmdStr) => {
-        if (cmdStr.includes("ffmpeg")) return Buffer.from("ffmpeg success");
-        return Buffer.from("");
+      execFileSync: (file, args) => {
+        assert.equal(file, "ffmpeg");
+        assert.deepEqual(Array.from(args), [
+          "-i",
+          path.resolve("test.mp4"),
+          path.resolve("test.avi"),
+        ]);
+        return Buffer.from("ffmpeg success");
       },
     });
 
@@ -246,7 +256,7 @@ describe("Converter Command — runConverter", () => {
       copyFileSync: (src, dst) => {
         copyCalled = true;
       },
-      execSync: () => {
+      execFileSync: () => {
         throw new Error("ffmpeg not found");
       },
     });
@@ -297,7 +307,7 @@ describe("Converter Command — runConverter", () => {
       sharp: () => {
         throw new Error("sharp fails");
       },
-      execSync: () => {
+      execFileSync: () => {
         throw new Error("magick also fails");
       },
     });

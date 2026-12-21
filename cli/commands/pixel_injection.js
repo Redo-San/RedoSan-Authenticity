@@ -10,6 +10,7 @@ const {
   getFileInfo,
   validateFile,
   stripC2PA,
+  resolveOutputPath,
 } = require("../utils");
 
 // Patch browser APIs
@@ -139,11 +140,14 @@ async function runPixelInjection(mode, opts) {
       : "RedoSanPixelInjection";
     const result = core.algorithms[algoName](imageData, message, password, {});
     ctx.putImageData(result, 0, 0);
-    fs.writeFileSync(path.resolve(outputFile), canvas.toBuffer("image/png"));
+    const outputPath = resolveOutputPath(outputFile);
+    // outputPath was validated by resolveOutputPath before writing.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
+    fs.writeFileSync(outputPath, canvas.toBuffer("image/png"));
     console.log(
       `Pixel injection (${algoName}): message embedded (${message.length} chars)`,
     );
-    console.log(`Output: ${path.resolve(outputFile)}`);
+    console.log(`Output: ${outputPath}`);
   } else if (mode === "extract") {
     const outputFile = opts.output;
     const extractMap = {
@@ -179,11 +183,15 @@ async function runPixelInjection(mode, opts) {
     if (result && result !== "No readable message found") {
       const buf = Buffer.from(result, "utf-8");
       if (outputFile) {
-        let finalPath = path.resolve(outputFile);
+        let finalPath = resolveOutputPath(outputFile);
+        // The output may be an existing directory chosen by the user.
+        // eslint-disable-next-line security/detect-non-literal-fs-filename
         const stats = fs.existsSync(finalPath) ? fs.statSync(finalPath) : null;
         if (stats?.isDirectory()) {
           finalPath = path.join(finalPath, `extracted_${Date.now()}.txt`);
         }
+        // finalPath was validated by resolveOutputPath before writing.
+        // eslint-disable-next-line security/detect-non-literal-fs-filename
         fs.writeFileSync(finalPath, buf);
         console.log(`✓ Extracted (${result.length} chars): ${finalPath}`);
       } else {

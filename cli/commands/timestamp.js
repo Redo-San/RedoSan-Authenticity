@@ -5,7 +5,12 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const https = require("node:https");
 const fs = require("node:fs");
-const { readFileBytes, getFileInfo, fmtSize } = require("../utils");
+const {
+  readFileBytes,
+  getFileInfo,
+  fmtSize,
+  resolveOutputPath,
+} = require("../utils");
 
 // ── OTS constants (copied from timestamp.js) ──
 var OTS_HEADER = [
@@ -185,8 +190,12 @@ async function runCreate(filePath, opts) {
   }
 
   // Determine output path
-  const outputPath = opts.output ? path.resolve(opts.output) : `${absPath}.ots`;
+  const outputPath = opts.output
+    ? resolveOutputPath(opts.output)
+    : `${absPath}.ots`;
 
+  // outputPath was validated by resolveOutputPath before writing.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   fs.writeFileSync(outputPath, Buffer.from(upgradedBytes));
 
   console.log(
@@ -212,6 +221,8 @@ async function runVerify(filePath, opts) {
   let otsPath;
   otsPath = opts.output ? path.resolve(opts.output) : `${absPath}.ots`;
 
+  // The proof path is an explicitly selected CLI input.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   if (!fs.existsSync(otsPath)) {
     console.error(`Proof file not found: ${otsPath}`);
     console.error("Use -o/--output to specify the .ots proof file");
