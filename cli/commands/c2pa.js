@@ -9,6 +9,7 @@ const {
   getFileInfo,
   fmtSize,
   validateFile,
+  resolveOutputPath,
 } = require("../utils");
 
 // ── Embedded C2PA test credentials (from C2PA/c2pa.js) ──
@@ -192,6 +193,8 @@ function parseC2PAFromBuffer(buf) {
 async function runC2pa(action, filePath, opts) {
   try {
     const absPath = path.resolve(filePath);
+    // CLI source files are explicitly selected by the user.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     if (!fs.existsSync(absPath)) {
       console.error("File not found");
       process.exit(1);
@@ -268,7 +271,7 @@ async function doSign(absPath, opts) {
   const manifestBuf = Buffer.from(signedManifest, "utf-8");
 
   // Determine output image path
-  const output = opts.output ? path.resolve(opts.output) : absPath;
+  const output = opts.output ? resolveOutputPath(opts.output) : absPath;
 
   // Embed C2PA manifest into image
   const ext = path.extname(absPath).toLowerCase();
@@ -281,6 +284,8 @@ async function doSign(absPath, opts) {
   } else {
     // For unsupported formats, just save the JSON manifest separately
     const jsonOut = output.replace(/\.\w+$/, "") + ".c2pa.json";
+    // Derived from the validated output path.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     fs.writeFileSync(jsonOut, signedManifest);
     console.log(`C2PA manifest signed (not embedded — ${ext} not supported)`);
     console.log(`Manifest: ${jsonOut}`);
@@ -290,6 +295,8 @@ async function doSign(absPath, opts) {
     return;
   }
 
+  // output was validated by resolveOutputPath before writing.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   fs.writeFileSync(output, outputData);
 
   console.log(`C2PA manifest embedded`);
@@ -461,11 +468,11 @@ async function doRead(absPath, opts) {
   }
 
   if (opts.output) {
-    // The destination is the path the user passed to --output; treating it as
-    // untrusted would make the flag unusable in a CLI that writes what it reads.
+    const outputPath = resolveOutputPath(opts.output);
+    // outputPath was validated by resolveOutputPath above.
     // eslint-disable-next-line security/detect-non-literal-fs-filename
     fs.writeFileSync(
-      path.resolve(opts.output),
+      outputPath,
       JSON.stringify(
         {
           file: info.name,

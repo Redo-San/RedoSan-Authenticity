@@ -4,6 +4,7 @@
 const path = require("node:path");
 const fs = require("node:fs");
 const readline = require("node:readline");
+const { resolveOutputPath } = require("./utils");
 
 const CLI = path.join(__dirname, "index.js");
 
@@ -50,8 +51,9 @@ function cleanPath(raw) {
 
 /**
  *
- * @param raw
- * @param defaultName
+ * @param {string} raw User-selected output path.
+ * @param {string} [defaultName] Filename to use when the path is empty or a directory.
+ * @returns {string} Resolved and validated output path.
  */
 function resolvePath(raw, defaultName) {
   const cleaned = cleanPath(raw || "");
@@ -65,7 +67,37 @@ function resolvePath(raw, defaultName) {
   // If it's an existing directory, append default filename
   if (
     defaultName &&
+    // User-selected input paths can intentionally point outside the workspace.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     fs.existsSync(resolved) &&
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
+    fs.statSync(resolved).isDirectory()
+  ) {
+    return path.join(resolved, defaultName);
+  }
+  return resolved;
+}
+
+/**
+ * Resolve a menu-provided output path and confine relative destinations.
+ * @param {string} raw User-selected output path.
+ * @param {string} [defaultName] Filename to use for empty paths or directories.
+ * @returns {string} Resolved output path.
+ */
+function resolveMenuOutput(raw, defaultName) {
+  const cleaned = cleanPath(raw || "");
+  if (!cleaned) return defaultName ? resolveOutputPath(defaultName) : "";
+  const converted =
+    process.platform === "win32" && /^\/[a-zA-Z]\//.test(cleaned)
+      ? cleaned[1].toUpperCase() + ":\\" + cleaned.slice(3)
+      : cleaned;
+  const resolved = resolveOutputPath(converted);
+  if (
+    defaultName &&
+    // The path is validated above; these checks only select a filename.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
+    fs.existsSync(resolved) &&
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     fs.statSync(resolved).isDirectory()
   ) {
     return path.join(resolved, defaultName);
@@ -92,18 +124,24 @@ function run(args) {
 /**
  *
  * @param prompt
+ * @returns {Promise<string>} Resolved path of the selected existing file.
  */
 async function selectFile(prompt) {
   while (true) {
     const raw = await ask(c("cyan", prompt));
     const absPath = resolvePath(raw);
+    // Files and directories are explicitly selected in the interactive menu.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     if (absPath && fs.existsSync(absPath)) {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename
       if (fs.statSync(absPath).isDirectory()) {
         // Show directory contents, let user pick
+        // eslint-disable-next-line security/detect-non-literal-fs-filename
         const items = fs
           .readdirSync(absPath)
           .filter((f) => {
             try {
+              // eslint-disable-next-line security/detect-non-literal-fs-filename
               return fs.statSync(path.join(absPath, f)).isFile();
             } catch {
               return false;
@@ -320,10 +358,13 @@ async function menuFingerprint() {
     const out = await ask(
       c("cyan", `Output path (Enter = ${path.basename(def)}): `),
     );
-    let outPath = out.trim() || def;
+    let outPath = resolveMenuOutput(out.trim() || def);
     if (
       outPath &&
+      // This output path was validated by resolveMenuOutput.
+      // eslint-disable-next-line security/detect-non-literal-fs-filename
       fs.existsSync(outPath) &&
+      // eslint-disable-next-line security/detect-non-literal-fs-filename
       fs.statSync(outPath).isDirectory()
     ) {
       outPath = path.join(outPath, path.basename(def));
@@ -351,6 +392,8 @@ async function menuWmEmbed() {
   const image = await selectFile("Cover image path > ");
   const secret = await ask(c("cyan", "Secret file path (Enter = none): "));
   const secretPath = secret.trim() ? resolvePath(secret) : "";
+  // Secret files are explicitly selected by the interactive user.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   if (secret.trim() && !fs.existsSync(secretPath)) {
     console.log(c("red", "✗ Secret file not found."));
     await ask("Press Enter...");
@@ -359,7 +402,7 @@ async function menuWmEmbed() {
   const outputRaw = await ask(
     c("cyan", "Output image path (Enter = output.png): "),
   );
-  const out = resolvePath(outputRaw, "output.png");
+  const out = resolveMenuOutput(outputRaw, "output.png");
   const algo = await pickAlgorithm(
     "Algorithm:",
     [
@@ -418,7 +461,7 @@ async function menuWmExtract() {
   const outputRaw = await ask(
     c("cyan", "Output file path (Enter = print to screen): "),
   );
-  const out = resolvePath(outputRaw);
+  const out = resolveMenuOutput(outputRaw);
   const args = [
     "watermark",
     "extract",
@@ -454,7 +497,7 @@ async function menuTsCreate() {
   const outputRaw = await ask(
     c("cyan", "Output .ots path (Enter = file.ots): "),
   );
-  const out = resolvePath(outputRaw, path.basename(file) + ".ots");
+  const out = resolveMenuOutput(outputRaw, path.basename(file) + ".ots");
   const args = ["timestamp", "create", file];
   if (out) args.push("-o", out);
   await run(args);
@@ -490,7 +533,7 @@ async function menuC2paSign() {
   const outputRaw = await ask(
     c("cyan", "Output image path (Enter = overwrite original): "),
   );
-  const out = resolvePath(outputRaw);
+  const out = resolveMenuOutput(outputRaw);
   const args = ["c2pa", "sign", file];
   if (claim.trim()) args.push("--claim", claim.trim());
   if (author.trim()) args.push("--author", author.trim());
@@ -538,6 +581,8 @@ async function menuPiEmbed() {
   const image = await selectFile("Image path > ");
   const secret = await ask(c("cyan", "Message / secret file path > "));
   const secretPath = secret.trim() ? resolvePath(secret) : "";
+  // Secret files are explicitly selected by the interactive user.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   if (secret.trim() && !fs.existsSync(secretPath)) {
     console.log(c("red", "✗ Secret file not found."));
     await ask("Press Enter...");
@@ -546,7 +591,7 @@ async function menuPiEmbed() {
   const outputRaw = await ask(
     c("cyan", "Output image path (Enter = output.png): "),
   );
-  const out = resolvePath(outputRaw, "output.png");
+  const out = resolveMenuOutput(outputRaw, "output.png");
   const algo = await pickAlgorithm(
     "Algorithm:",
     [
@@ -585,7 +630,7 @@ async function menuPiExtract() {
   const outputRaw = await ask(
     c("cyan", "Output path (Enter = print to screen): "),
   );
-  const out = resolvePath(outputRaw);
+  const out = resolveMenuOutput(outputRaw);
 
   const algos = algo.trim()
     ? [algo.trim()]
@@ -642,7 +687,7 @@ async function runAwmEmbed() {
     "lsb",
   );
   const outputRaw = await ask(c("cyan", "Output path (Enter = output.wav): "));
-  const out = resolvePath(outputRaw, "output.wav");
+  const out = resolveMenuOutput(outputRaw, "output.wav");
   const args = [
     "audio-watermark",
     "embed",
@@ -712,7 +757,7 @@ async function runAwmExtract() {
     const isJson = fmt.trim() === "2";
     const def = path.basename(audio) + (isJson ? ".json" : ".txt");
     const out = await ask(c("cyan", `Output path (Enter = ${def}): `));
-    const outPath = out.trim() || path.join(".", def);
+    const outPath = resolveMenuOutput(out.trim() || path.join(".", def));
     try {
       const saveArgs = buildArgs(outPath);
       if (isJson) saveArgs.push("--json");
@@ -828,6 +873,8 @@ async function menuCertificate() {
     const cleaned = cleanPath(raw);
     if (!cleaned) return "";
     const resolved = path.resolve(cleaned);
+    // Optional evidence files are explicitly selected by the user.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     if (fs.existsSync(resolved)) return resolved;
     console.log(c("yellow", "  (file not found, skipping)"));
     return "";
@@ -854,7 +901,7 @@ async function menuCertificate() {
   const outputRaw = await ask(
     c("cyan", "Output path (Enter = " + defaultName + "): "),
   );
-  const out = resolvePath(outputRaw, defaultName);
+  const out = resolveMenuOutput(outputRaw, defaultName);
   args.push("-o", out);
 
   await run(args);
@@ -930,7 +977,7 @@ async function menuConverter() {
     c("cyan", "Target format (e.g. png, jpg, webp, mp3): "),
   );
   const outputRaw = await ask(c("cyan", "Output path (Enter = auto): "));
-  const out = resolvePath(outputRaw);
+  const out = resolveMenuOutput(outputRaw);
   const args = ["converter", input, "-f", fmt];
   if (out) args.push("-o", out);
   await run(args);
