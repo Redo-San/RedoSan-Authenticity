@@ -6,6 +6,102 @@ const os = require("os");
 
 const utils = require("../utils");
 
+// ── resolveInside / resolveOutputPath ──
+describe("cli/utils — output path confinement", () => {
+  it("allows output paths inside the selected base directory", () => {
+    const baseDir = path.join(os.tmpdir(), "redosan-output-root");
+    assert.equal(
+      utils.resolveInside(baseDir, path.join("nested", "result.txt")),
+      path.join(baseDir, "nested", "result.txt"),
+    );
+  });
+
+  it("rejects relative paths that escape the selected base directory", () => {
+    const baseDir = path.join(os.tmpdir(), "redosan-output-root");
+    assert.throws(
+      () => utils.resolveInside(baseDir, path.join("..", "outside.txt")),
+      /Path must stay inside/,
+    );
+    assert.throws(
+      () => utils.writeOutputFile(path.join("..", "outside.txt"), "blocked"),
+      /Path must stay inside/,
+    );
+  });
+
+  it("preserves explicitly selected absolute output paths", () => {
+    const absolutePath = path.join(os.tmpdir(), "redosan-explicit-output.txt");
+    assert.equal(utils.resolveOutputPath(absolutePath), absolutePath);
+  });
+
+  it("rejects writes through a directory symlink or junction", (t) => {
+    const root = fs.mkdtempSync(path.join(process.cwd(), ".cli-output-links-"));
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "redosan-outside-"));
+    const link = path.join(root, "linked");
+    const output = path.join(link, "result.txt");
+
+    try {
+      try {
+        fs.symlinkSync(
+          outside,
+          link,
+          process.platform === "win32" ? "junction" : "dir",
+        );
+      } catch (error) {
+        if (["EPERM", "EACCES", "ENOTSUP"].includes(error.code)) {
+          t.skip(`Directory links are unavailable: ${error.message}`);
+          return;
+        }
+        throw error;
+      }
+
+      assert.throws(
+        () =>
+          utils.writeOutputFile(
+            path.relative(process.cwd(), output),
+            "must not escape",
+          ),
+        /symbolic links/,
+      );
+      assert.equal(fs.existsSync(path.join(outside, "result.txt")), false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects writes through an output-file symlink", (t) => {
+    const root = fs.mkdtempSync(path.join(process.cwd(), ".cli-output-links-"));
+    const outside = path.join(os.tmpdir(), `redosan-file-${Date.now()}.txt`);
+    const link = path.join(root, "result.txt");
+
+    try {
+      fs.writeFileSync(outside, "original");
+      try {
+        fs.symlinkSync(outside, link, "file");
+      } catch (error) {
+        if (["EPERM", "EACCES", "ENOTSUP"].includes(error.code)) {
+          t.skip(`File symlinks are unavailable: ${error.message}`);
+          return;
+        }
+        throw error;
+      }
+
+      assert.throws(
+        () =>
+          utils.writeOutputFile(
+            path.relative(process.cwd(), link),
+            "must not overwrite",
+          ),
+        /symbolic links/,
+      );
+      assert.equal(fs.readFileSync(outside, "utf8"), "original");
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(outside, { force: true });
+    }
+  });
+});
+
 // ── fmtSize ──
 describe("cli/utils — fmtSize", () => {
   it("returns B for bytes < 1024", () => {

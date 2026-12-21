@@ -1,6 +1,7 @@
 const path = require("node:path");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
+const { resolveOutputPath } = require("../utils");
 
 /**
  *
@@ -65,8 +66,10 @@ async function runDid(action, file, opts) {
       created: new Date().toISOString(),
     };
     const outPath = opts.output
-      ? path.resolve(opts.output)
+      ? resolveOutputPath(opts.output)
       : path.resolve("did-identity.json");
+    // outPath was validated by resolveOutputPath before writing.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     fs.writeFileSync(outPath, JSON.stringify(output, null, 2));
     console.log(`DID generated: ${did}`);
     console.log(`Saved to: ${outPath}`);
@@ -77,11 +80,14 @@ async function runDid(action, file, opts) {
       process.exit(1);
     }
     const absPath = path.resolve(file);
+    // The signed file is an explicitly selected CLI input.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     if (!fs.existsSync(absPath)) {
       console.error("File not found:", absPath);
       process.exit(1);
     }
 
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     const data = fs.readFileSync(absPath);
     const hash = crypto.createHash("sha256").update(data).digest();
 
@@ -96,6 +102,8 @@ async function runDid(action, file, opts) {
     ];
     for (const p of didPaths) {
       try {
+        // The identity paths are fixed CLI-managed locations.
+        // eslint-disable-next-line security/detect-non-literal-fs-filename
         didIdentity = JSON.parse(fs.readFileSync(path.resolve(p), "utf-8"));
         break;
       } catch {}
@@ -131,8 +139,10 @@ async function runDid(action, file, opts) {
       signed: new Date().toISOString(),
     };
     const outPath = opts.output
-      ? path.resolve(opts.output)
+      ? resolveOutputPath(opts.output)
       : path.resolve(absPath + ".sig.json");
+    // outPath was validated by resolveOutputPath before writing.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     fs.writeFileSync(outPath, JSON.stringify(sigOutput, null, 2));
     console.log(`File signed with ${didIdentity.did}`);
     console.log(`Signature saved to: ${outPath}`);

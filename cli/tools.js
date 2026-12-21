@@ -7,6 +7,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const os = require("node:os");
+const { resolveOutputPath } = require("./utils");
 
 // ── Helpers ──
 
@@ -152,6 +153,8 @@ function audioInfo(filePath) {
     const out = _runTool(soxi, [filePath]);
     if (!out.error) return { from: "soxi", raw: out };
   }
+  // The audio file path is explicitly selected by the CLI user.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   const stat = fs.statSync(filePath);
   return {
     from: "basic",
@@ -168,18 +171,19 @@ function audioInfo(filePath) {
  * @param output
  */
 function audioConvert(input, output) {
+  const outputPath = resolveOutputPath(output);
   const tool = _soxTool();
   if (!tool) {
     // No conversion possible — just copy
     try {
-      fs.copyFileSync(input, output);
+      fs.copyFileSync(input, outputPath);
     } catch {}
     return {
       ok: false,
       warning: "sox not installed — file copied without conversion",
     };
   }
-  const out = _runTool(tool, [input, output]);
+  const out = _runTool(tool, [input, outputPath]);
   if (out.error) return { ok: false, error: out.error };
   return { ok: true, from: "sox" };
 }
@@ -194,7 +198,8 @@ function audioConvert(input, output) {
 function audioEffect(input, output, effect) {
   const tool = _soxTool();
   if (!tool) return { ok: false, warning: "sox not installed" };
-  const args = [input, output];
+  const outputPath = resolveOutputPath(output);
+  const args = [input, outputPath];
   switch (effect) {
     case "noise": {
       args.push("noise", "0.01");
@@ -274,17 +279,18 @@ function imageIdentify(filePath) {
  * @param output
  */
 function imageConvert(input, output) {
+  const outputPath = resolveOutputPath(output);
   const tool = _magickTool();
   if (!tool) {
     try {
-      fs.copyFileSync(input, output);
+      fs.copyFileSync(input, outputPath);
     } catch {}
     return {
       ok: false,
       warning: "ImageMagick not installed — file copied without conversion",
     };
   }
-  const out = _runTool(tool, [input, output]);
+  const out = _runTool(tool, [input, outputPath]);
   if (out.error) return { ok: false, error: out.error };
   return { ok: true, from: "imagemagick" };
 }
@@ -298,8 +304,9 @@ function imageConvert(input, output) {
 function imageResize(input, output, scale) {
   const tool = _magickTool();
   if (!tool) return { ok: false, warning: "ImageMagick not installed" };
+  const outputPath = resolveOutputPath(output);
   const pct = Math.round(scale * 100);
-  const out = _runTool(tool, [input, "-resize", `${pct}%`, output]);
+  const out = _runTool(tool, [input, "-resize", `${pct}%`, outputPath]);
   if (out.error) return { ok: false, error: out.error };
   return { ok: true, from: "imagemagick", scale: pct + "%" };
 }
@@ -313,11 +320,12 @@ function imageResize(input, output, scale) {
 function imageJpegCompress(input, output, quality) {
   const tool = _magickTool();
   if (!tool) return { ok: false, warning: "ImageMagick not installed" };
+  const outputPath = resolveOutputPath(output);
   const out = _runTool(tool, [
     input,
     "-quality",
     String(quality || 75),
-    output,
+    outputPath,
   ]);
   if (out.error) return { ok: false, error: out.error };
   return { ok: true, from: "imagemagick", quality: quality || 75 };
@@ -332,11 +340,17 @@ function imageJpegCompress(input, output, quality) {
 function imageCrop(input, output, opts) {
   const tool = _magickTool();
   if (!tool) return { ok: false, warning: "ImageMagick not installed" };
+  const outputPath = resolveOutputPath(output);
   const w = opts.width || "50%";
   const h = opts.height || "50%";
   const x = opts.x || "0";
   const y = opts.y || "0";
-  const out = _runTool(tool, [input, "-crop", `${w}x${h}+${x}+${y}`, output]);
+  const out = _runTool(tool, [
+    input,
+    "-crop",
+    `${w}x${h}+${x}+${y}`,
+    outputPath,
+  ]);
   if (out.error) return { ok: false, error: out.error };
   return { ok: true, from: "imagemagick" };
 }
