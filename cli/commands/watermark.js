@@ -13,6 +13,7 @@ const {
   loadImageData,
   validateFile,
   stripC2PA,
+  resolveOutputPath,
 } = require("../utils");
 
 // ── Patch browser APIs for Node.js ──
@@ -423,6 +424,7 @@ async function doEmbed(
     console.error("Error: --output (-o) is required for embed mode");
     process.exit(1);
   }
+  const outputPath = resolveOutputPath(outputFile);
 
   const { w, h } = imgData;
   const maxPixels = w * h * 3;
@@ -451,9 +453,11 @@ async function doEmbed(
     const result = embedFn(imgData, message, password, {});
     ctx.putImageData(result, 0, 0);
     const outBuf = canvas.toBuffer("image/png");
-    fs.writeFileSync(path.resolve(outputFile), outBuf);
+    // outputPath was validated by resolveOutputPath before writing.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
+    fs.writeFileSync(outputPath, outBuf);
     console.log(`Advanced watermark embedded (${algoName})`);
-    console.log(`Output: ${path.resolve(outputFile)}`);
+    console.log(`Output: ${outputPath}`);
   } else
     switch (algoNum) {
       case 1: {
@@ -582,9 +586,11 @@ async function doEmbed(
           );
           ctx.putImageData(result.imgData, 0, 0);
           const outBuf = canvas.toBuffer("image/png");
-          fs.writeFileSync(path.resolve(outputFile), outBuf);
+          // outputPath was validated by resolveOutputPath before writing.
+          // eslint-disable-next-line security/detect-non-literal-fs-filename
+          fs.writeFileSync(outputPath, outBuf);
           console.log(`Watermark embedded (${algoName})`);
-          console.log(`Output: ${path.resolve(outputFile)}`);
+          console.log(`Output: ${outputPath}`);
         }
       }
     }
@@ -596,6 +602,8 @@ async function doEmbed(
    */
   function saveEmbed(outPath, bitsCount) {
     const outBuf = canvas.toBuffer("image/png");
+    // outPath was validated by resolveOutputPath before writing.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     fs.writeFileSync(outPath, outBuf);
     console.log(`Watermark embedded (${algoName})`);
     console.log(`Output: ${outPath}`);
@@ -819,11 +827,12 @@ async function doExtract(
  */
 function writeExtracted(data, outputFile, _algoName) {
   if (outputFile) {
-    fs.writeFileSync(path.resolve(outputFile), data);
+    const outputPath = resolveOutputPath(outputFile);
+    // outputPath was validated by resolveOutputPath above.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
+    fs.writeFileSync(outputPath, data);
     console.log(
-      `Extracted data (${data.length} bytes) saved to: ${path.resolve(
-        outputFile,
-      )}`,
+      `Extracted data (${data.length} bytes) saved to: ${outputPath}`,
     );
   } else {
     try {
