@@ -176,16 +176,14 @@ This register is a static review based on repository source/config and cited sta
 - No directly exploitable DOM XSS was confirmed in these reviewed code paths. This is not a whole-repository proof: the custom i18n sanitizer is not a general-purpose HTML sanitizer and should only process trusted, repository-shipped translation strings. Do not reuse it for user-supplied or remotely sourced HTML.
 - MPA router fetches page HTML from its route URL, validates page names against a restricted identifier pattern, and swaps a parsed page section. Full origin/path normalization and script/style URL allowlisting remain part of the unfinished review.
 
-### F-014 — VoiceEngine calls asynchronous template protection synchronously and omits its required secret
+### F-014 — VoiceEngine called asynchronous template protection without a secret
 
 - **Priority:** High (core VoiceEngine registration/verification correctness); **confidence:** High.
-- **Affected paths:** `Voice_Biometric/voice_engine.js` (`register` around lines 550–560; `verifyAgainstRegistry` around lines 660–670); `Voice_Biometric/voice_template_protection.js`.
-- **Evidence:** The production `VoiceTemplateProtection.generate(descriptor, secret, opts)` is declared `async` and rejects when the required non-empty `secret` argument is absent. VoiceEngine calls `this._templateProtection.generate(emb)` in both registration and verification without `await` and without the required secret. It then reads `.code`, `.bits`, and other properties from the returned Promise as if it were a synchronous result.
-- **Impact:** With the actual production implementation, registration receives a Promise rather than a template; the registry's `add()` rejects because `template.code` is absent (or an incomplete report is produced if no registry is configured). Verification similarly passes an undefined query to the registry. The public VoiceEngine API is therefore incompatible with its actual template-protection implementation.
-- **Test gap:** `cli/tests/voice_engine_test.js` uses synchronous fake `generate: () => ({...})` implementations, so tests mask both the async mismatch and missing secret. They do not integrate the real `VoiceTemplateProtection`.
-- **Recommended direction:** Define an explicit secret/key lifecycle in VoiceEngine (never silently generate an ephemeral secret that makes persisted templates unusable after reload); await `generate()` in register and verify; pass a deliberate secret/key provider; add integration tests using the real async implementation and persistence across engine reload.
-- **Validation:** Direct source contract comparison PASS; runtime integration reproduction NOT RUN.
-
+- **Affected paths:** Voice_Biometric/voice_engine.js and Voice_Biometric/voice_template_protection.js.
+- **Evidence:** VoiceTemplateProtection.generate(descriptor, secret, opts) is async and rejects when secret is missing. VoiceEngine previously called it synchronously with only the descriptor in both registration and registry verification, then read properties from the resulting Promise.
+- **Remediation implemented:** VoiceEngine now requires an explicit templateSecretProvider dependency whenever protected templates are generated. It awaits the provider and awaits generate() in both registration and verification. The provider receives only operation and label, and its contract requires a stable user-controlled secret across sessions. No secret is generated, persisted, or added to reports by VoiceEngine. Missing/empty provider results fail closed before registry writes/authentication.
+- **Validation:** Real asynchronous VoiceTemplateProtection integration tests added for registration, verification, and missing-provider refusal. The dedicated Voice suite is now wired into the Node 24/26 CI and CLI push workflows; execution pending.
+- **Residual:** The browser UI has a separate module-scoped secret lifecycle; see F-015. It remains a distinct remediation item.
 ### F-015 — Voice template protection exposes a fast offline secret verifier and uses a non-cryptographic PRNG for keyed projections
 
 - **Priority:** Medium / High pending secret entropy and threat model; **confidence:** High for implementation.

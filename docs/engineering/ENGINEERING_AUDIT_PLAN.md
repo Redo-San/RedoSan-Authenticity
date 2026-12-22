@@ -622,3 +622,21 @@ Before ending or pausing any session:
 - load() now uses the registry digest for registry URLs, requires an explicit digest for any custom model URL, validates digest syntax, and verifies bytes by default regardless of runtime injection. Only the explicit verifyModel:false option bypasses verification; tests use this deliberately.
 - Added tests proving registry-digest fallback is used with an injected runtime, a mismatch prevents session creation, and a custom URL without an explicit digest is rejected.
 - Validation: NOT RUN yet on this batch; require Voice anti-spoof tests on Node 24/26 plus ESLint/Prettier and full PR CI.
+
+
+### 2026-12-23 — Repair VoiceEngine asynchronous template-protection contract
+
+- VoiceTemplateProtection.generate() is asynchronous and requires a secret. VoiceEngine previously called it synchronously with only the descriptor in both registration and registry verification, then dereferenced Promise properties.
+- Added an explicit templateSecretProvider constructor dependency. Registration and verification await the provider and await generate(); the provider receives only operation and label. VoiceEngine never invents or persists an ephemeral secret and fails closed when the provider is missing or returns an empty value.
+- The provider contract requires a stable user-controlled secret for a given identity across registration, verification, and reloads. The secret is not copied into reports or registry metadata.
+- Added integration tests against the real asynchronous VoiceTemplateProtection module for registration, verification, and missing-provider refusal. Existing fake template-protection tests now provide an explicit test secret.
+- Residual: the separate browser UI still maintains its own module-scoped template secret; its lifecycle and cryptographic strength remain under F-015 and require a dedicated user-key lifecycle change.
+- Validation: NOT RUN yet on this batch; require VoiceEngine tests on Node 24/26 and full PR CI.
+
+
+### 2026-12-23 — Wire Voice biometric tests into CI
+
+- Found that package.json defined test:voice, but neither the CI unit command nor the dedicated CLI push/PR workflow invoked it. As a result, VoiceEngine and anti-spoof regressions could be merged without executing their tests.
+- Added test:voice to the full npm test script, the CI Node 24/26 unit matrix, and the dedicated CLI/Voice workflow. The quick test script remains intentionally smaller.
+- This makes the VoiceEngine async-template and model-digest regression tests part of the normal push/PR validation path.
+- Validation: workflow wiring and Voice suite execution are pending the new Actions run.
