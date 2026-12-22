@@ -1209,6 +1209,7 @@
     "Demuynck",
     "Desplanques",
     "domcontentloaded",
+    "domutils",
     "ecapa",
     "ejkmcpqxot",
     "Endpointing",
@@ -1285,7 +1286,7 @@
     "upptimerc",
     "pipefail",
     "mktemp",
-    "shebangs",
+    "shebangs"
   ],
   "flagWords": [],
   "ignoreRegExpList": ["/[؀-ۿ]+/"],
