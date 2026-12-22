@@ -135,14 +135,13 @@ program
 // ── C2PA command ──
 program
   .command("c2pa")
-  .description("Sign, read, or verify C2PA provenance metadata")
-  .argument("<action>", "Action: sign, read, verify")
+  .description(
+    "Inspect C2PA-associated payload markers only; no signature or trust validation",
+  )
+  .argument("<action>", "Action: read (sign and verify are disabled)")
   .argument("<file>", "Path to the file")
-  .option("-o, --output <file>", "Output file path")
-  .option("--force", "Replace an existing output file")
-  .option("--claim <text>", 'Claim (e.g. "Created by XYZ")')
-  .option("--title <text>", "Content title")
-  .option("--author <text>", "Author name")
+  .option("-o, --output <file>", "Payload inspection report path")
+  .option("--force", "Replace an existing report file")
   .action(async (action, filePath, opts) => {
     const { runC2pa } = require("./commands/c2pa");
     await runC2pa(action, filePath, opts);

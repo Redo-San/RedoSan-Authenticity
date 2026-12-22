@@ -12,15 +12,14 @@
 
 ## Prioritized findings
 
-### F-001 — Browser and CLI ship a reusable C2PA test private key
+### F-001 — Browser C2PA signer is a publicly embedded test credential
 
-- **Priority:** High (authenticity/trust integrity); **confidence:** High.
-- **Affected paths:** `C2PA/c2pa.js`; `cli/commands/c2pa.js`.
-- **Evidence:** Browser signing imports a private PKCS#8 key embedded in shipped JavaScript. CLI signing uses a corresponding embedded private key and test certificate chain. The certificate text identifies the chain as test-only.
-- **Impact:** Anyone with access to the distributed source/client can extract and reuse the signing key. The signature cannot establish an exclusive RedoSan creator identity or a trusted production signer.
-- **Limit:** This does not by itself demonstrate compromise of a secret external production key; the key is already public/test material.
-- **Recommended direction:** Remove any identity/trust claim from this signer. Decide between (a) user-owned signing credentials, (b) remote/HSM-backed signer with a real trust model, or (c) explicit demo-only signing. Never embed a production private key in browser or distributed CLI code.
-- **Validation:** Static source inspection PASS; production credential and trust-list integration NOT RUN.
+- **Priority:** Medium (trust/identity semantics); **confidence:** High.
+- **Affected path:** C2PA/c2pa.js and Style/pages/c2pa/index.html. The former CLI test credential has been removed with the non-conformant CLI signer.
+- **Evidence:** Browser signing still imports a private PKCS#8 key embedded in shipped JavaScript. The accompanying certificate chain explicitly identifies itself as test-only. The browser UI now states that the key is public in source and the signer does not establish authorship or trusted production identity.
+- **Impact:** Anyone can reproduce signatures under the same test signer. This is acceptable only as a demonstration credential; it cannot identify an exclusive RedoSan creator or establish a trusted production signer.
+- **Remediation:** Removed the duplicate CLI embedded key and disabled the CLI's non-conformant signing/verification path. Browser signing remains explicitly demo-only. Production identity requires user-owned credentials or a remote/HSM-backed signer integrated with an accepted trust model.
+- **Validation:** Static source review PASS; test-certificate trust behavior in a browser integration fixture and production trust-list integration NOT RUN.
 
 ### F-002 — C2PA reader disables trust and post-read verification while UI presents positive status
 
@@ -32,15 +31,16 @@
 - **References:** C2PA Settings reference: https://opensource.contentauthenticity.org/docs/manifest/json-ref/settings-schema/ ; ValidationState definitions: https://docs.rs/c2pa/latest/c2pa/validation_results/enum.ValidationState.html
 - **Validation:** Regression tests added for required settings and Valid/Trusted/Invalid UI semantics; execution pending GitHub Actions. Browser integration with trusted and untrusted certificate fixtures remains NOT RUN.
 
-### F-003 — CLI C2PA output appears to be a proprietary JSON signature container, not a C2PA Manifest Store
+### F-003 — CLI C2PA output was a proprietary JSON signature container, not a C2PA Manifest Store
 
-- **Priority:** High (standards/product correctness); **confidence:** High for observed implementation, independent conformance result NOT RUN.
-- **Affected path:** `cli/commands/c2pa.js`.
-- **Evidence:** `genC2PAManifest()` constructs a custom JSON object with fields such as `version`, `generated_at`, `signature_info`, `credentials`, and `file`; the command signs JSON bytes and embeds the JSON in JPEG APP11 / PNG `caBX`. The reader parses this payload as JSON and verifies its custom signature with the embedded test certificate.
-- **Impact:** A container marker/chunk does not alone make the payload a C2PA Manifest Store. A user may be told they created or verified C2PA when the code has only generated/checked a project-specific structure.
-- **Recommended direction:** Use the maintained official C2PA SDK for manifest creation and validation, or rename/document this as a proprietary experimental format and avoid C2PA-conformance claims. Add independent c2patool/conformance-tool validation for fixtures.
-- **References:** C2PA 2.5 manifest packaging and validator requirements: <https://spec.c2pa.org/specifications/specifications/2.5/specs/C2PA_Specification>
-- **Validation:** Static source inspection PASS; independent validator/conformance-tool test NOT RUN.
+- **Priority:** High (standards/product correctness); **confidence:** High for observed implementation.
+- **Affected path:** cli/commands/c2pa.js, cli/index.js, and README CLI documentation.
+- **Evidence:** The retired writer constructed a custom JSON object with fields such as version, generated_at, signature_info, credentials, and file; it signed those JSON bytes and embedded them in JPEG APP11 / PNG caBX. The retired reader parsed JSON and the retired verifier checked the custom signature. A valid-looking marker/chunk does not establish a conformant JUMBF Manifest Store.
+- **Impact:** Users could be told they created or verified C2PA when the code only generated/checked a project-specific structure.
+- **Remediation implemented:** Removed the embedded CLI test private key, proprietary writer, and custom signature verifier. CLI sign/verify now fail closed and explain that official Node SDK integration is required. CLI read is limited to payload-marker inspection and labels legacy JSON separately; reports explicitly state C2PA validation was NOT_PERFORMED and conformance was NOT_ESTABLISHED.
+- **Residual:** Standards-based CLI signing and verification are temporarily unavailable until the official C2PA Node SDK is integrated with supported Node/platform versions and user-controlled signing credentials. Browser signing remains demo-only with the embedded test credential.
+- **References:** C2PA 2.5 manifest packaging and validator requirements: https://spec.c2pa.org/specifications/specifications/2.5/specs/C2PA_Specification
+- **Validation:** Regression tests added for disabled sign/verify and non-validating payload inspection; execution pending GitHub Actions. Independent c2patool conformance testing remains NOT RUN.
 
 ### F-004 — Voice calibration artifact is a bootstrap, not a representative biometric evaluation
 

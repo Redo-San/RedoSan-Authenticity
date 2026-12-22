@@ -604,3 +604,13 @@ Before ending or pausing any session:
 - Added regression tests for the shared verification settings and Valid/Trusted/Invalid display semantics.
 - External reference: https://opensource.contentauthenticity.org/docs/manifest/json-ref/settings-schema/ (verify_trust is required; verify_after_reading defaults true and disabling it risks reading an invalid manifest).
 - Validation: NOT RUN locally; require C2PA advanced tests, browser tests, ESLint/Prettier, and GitHub Actions on the consolidated commit. Trust-list behavior with the bundled test certificate remains to be confirmed in a browser integration fixture.
+
+
+### 2026-12-23 — Disable non-conformant CLI C2PA signing and verification
+
+- Confirmed the CLI writer embedded a custom JSON object in JPEG APP11 / PNG caBX markers, while the reader parsed that JSON and the verifier checked a project-specific signature. A legal container marker does not make its payload a C2PA Manifest Store; this path must not claim C2PA creation or verification.
+- Removed the CLI's embedded test private key and certificate chain, the proprietary signing/verification routines, and the sign/verify command behavior. Those actions now fail closed with an explicit explanation that official C2PA Node SDK integration is required.
+- Retained read mode only as non-validating payload inspection. Reports explicitly state C2PA validation was NOT PERFORMED and conformance was NOT ESTABLISHED. The reader distinguishes the old RedoSan JSON envelope from raw/unrecognized payload bytes and reports PNG chunk CRC/type metadata without treating those checks as C2PA validation.
+- Strengthened the browser signing notice: its embedded signer is demo-only, its key is public in source, and its test certificate does not establish authorship or trusted production identity.
+- Replaced tests that expected fake C2PA signing/verification with regression tests for fail-closed behavior, legacy payload identification, raw payload extraction, CRC boundaries, and explicit non-validation reporting.
+- Validation: NOT RUN yet on this batch. Require CLI suite on Node 24/26, C2PA advanced tests, ESLint/Prettier/CSpell, CodeQL, and full PR CI. Official Node SDK integration and independent c2patool interoperability remain NOT RUN.

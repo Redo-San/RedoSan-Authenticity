@@ -254,9 +254,7 @@ build steps and distribution notes live in [`extension/`](extension/README.md).
 | `redosan timestamp create <file>`                             | Create OpenTimestamps `.ots` proof                  |
 | `redosan timestamp verify <file>`                             | Verify file against `.ots` proof                    |
 | `redosan timestamp upgrade <file>`                            | Upgrade incomplete `.ots` proof                     |
-| `redosan c2pa sign <file>`                                    | Sign with C2PA provenance metadata                  |
-| `redosan c2pa read <file>`                                    | Read C2PA manifest from JPEG/PNG                    |
-| `redosan c2pa verify <file>`                                  | Verify C2PA digital signatures                      |
+| `redosan c2pa read <file>`                                    | Inspect embedded payload markers (no C2PA validation) |
 | `redosan did generate`                                        | Generate encrypted Ed25519/P-256 DID identity      |
 | `redosan did sign <file>`                                     | Sign file with DID private key                      |
 
@@ -292,8 +290,8 @@ redosan pixel-injection embed -i image.png -s "hidden message" -o output.png -a 
 # Document Watermark
 redosan document-watermark embed -i doc.txt -s "secret" -o watermarked.txt -a whitespace
 
-# C2PA
-redosan c2pa sign document.pdf --claim "Created by Me" --author "Name"
+# C2PA payload inspection only (CLI signing/verification are disabled)
+redosan c2pa read photo.png --output payload-report.json
 
 # DID (passphrase is entered through a hidden terminal prompt)
 redosan did generate --algo Ed25519
