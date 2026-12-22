@@ -182,7 +182,7 @@ This register is a static review based on repository source/config and cited sta
 - **Affected paths:** Voice_Biometric/voice_engine.js and Voice_Biometric/voice_template_protection.js.
 - **Evidence:** VoiceTemplateProtection.generate(descriptor, secret, opts) is async and rejects when secret is missing. VoiceEngine previously called it synchronously with only the descriptor in both registration and registry verification, then read properties from the resulting Promise.
 - **Remediation implemented:** VoiceEngine now requires an explicit templateSecretProvider dependency whenever protected templates are generated. It awaits the provider and awaits generate() in both registration and verification. The provider receives only operation and label, and its contract requires a stable user-controlled secret across sessions. No secret is generated, persisted, or added to reports by VoiceEngine. Missing/empty provider results fail closed before registry writes/authentication.
-- **Validation:** Real asynchronous VoiceTemplateProtection integration tests added for registration, verification, and missing-provider refusal. The dedicated Voice suite is now wired into the Node 24/26 CI and CLI push workflows; execution pending.
+- **Validation:** The full Voice suite is now wired into the Node 24/26 CLI workflow and CI unit matrix. Real asynchronous VoiceTemplateProtection integration tests cover registration, verification, and missing-provider refusal; execution pending.
 - **Residual:** The browser UI has a separate module-scoped secret lifecycle; see F-015. It remains a distinct remediation item.
 ### F-015 — Voice template protection exposes a fast offline secret verifier and uses a non-cryptographic PRNG for keyed projections
 

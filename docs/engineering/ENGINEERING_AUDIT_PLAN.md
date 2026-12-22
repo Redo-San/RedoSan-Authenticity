@@ -640,3 +640,10 @@ Before ending or pausing any session:
 - Added test:voice to the full npm test script, the CI Node 24/26 unit matrix, and the dedicated CLI/Voice workflow. The quick test script remains intentionally smaller.
 - This makes the VoiceEngine async-template and model-digest regression tests part of the normal push/PR validation path.
 - Validation: workflow wiring and Voice suite execution are pending the new Actions run.
+
+
+### 2026-12-23 — VoiceEngine implementation landed after CI wiring
+
+- The dedicated CLI/Voice workflow was first wired to run test:voice. This follow-up now includes the VoiceEngine implementation and real asynchronous integration tests in the same branch state, so the workflow validates the actual fix rather than only the existing test suite.
+- Registration and verification now await template-secret resolution and template generation. The missing-provider test confirms no registry write occurs when a stable secret cannot be obtained.
+- Validation: pending the new head's Node 24/26 CLI + Voice workflow run.

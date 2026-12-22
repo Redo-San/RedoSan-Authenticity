@@ -49,6 +49,9 @@ function VoiceEngine(options) {
   this._registry = options.registry || w.VoiceRegistry || null;
   this._templateProtection =
     options.templateProtection || w.VoiceTemplateProtection || null;
+  // Must resolve to the same user-controlled secret across registration,
+  // verification, and page reloads. Never generate an ephemeral fallback.
+  this._templateSecretProvider = options.templateSecretProvider || null;
   this._standards = options.standards || w.VoiceStandards || null;
   this._fbank = options.fbank || null;
   this._calibration = options.calibration || null;
@@ -330,6 +333,30 @@ VoiceEngine.prototype._embed = async function (pcm, sampleRate) {
  * @param {ArrayLike<number>} pcm
  * @returns {Float32Array}
  */
+
+/**
+ * Resolve the stable user-controlled key for protected-template operations.
+ * The provider must return the same secret for a given label across sessions;
+ * VoiceEngine never generates, persists, or includes this secret in reports.
+ * @param {string} operation register or verify.
+ * @param {string} label Voice identity label.
+ * @returns {Promise<string>} Stable template-protection secret.
+ */
+VoiceEngine.prototype._getTemplateSecret = async function (operation, label) {
+  if (typeof this._templateSecretProvider !== "function") {
+    throw new Error(
+      "VoiceEngine: templateSecretProvider is required for protected templates; supply a stable secret from secure user-controlled storage.",
+    );
+  }
+  const secret = await this._templateSecretProvider({ operation, label });
+  if (typeof secret !== "string" || secret.trim().length === 0) {
+    throw new Error(
+      "VoiceEngine: templateSecretProvider must return a non-empty string.",
+    );
+  }
+  return secret;
+};
+
 VoiceEngine.prototype._waveformForEncoder = function (pcm) {
   let out, i;
   if (pcm instanceof Float32Array) return pcm;
@@ -548,7 +575,14 @@ VoiceEngine.prototype.register = async function (input) {
       this._templateProtection &&
       typeof this._templateProtection.generate === "function"
     ) {
-      const template = this._templateProtection.generate(emb);
+      const templateSecret = await this._getTemplateSecret(
+        "register",
+        input.label,
+      );
+      const template = await this._templateProtection.generate(
+        emb,
+        templateSecret,
+      );
       report.template = {
         code: template.code,
         bits: template.bits,
@@ -657,7 +691,14 @@ VoiceEngine.prototype.verifyAgainstRegistry = async function (input) {
 
     const emb = await this._embed(pcm, sampleRate);
     this._stage("embed", "ok", { samples: pcm.length });
-    const protectedQuery = this._templateProtection.generate(emb);
+    const templateSecret = await this._getTemplateSecret(
+      "verify",
+      input.label,
+    );
+    const protectedQuery = await this._templateProtection.generate(
+      emb,
+      templateSecret,
+    );
     this._stage("template-protection", "ok", {});
 
     const res = await this._registry.authenticate(
