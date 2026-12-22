@@ -225,6 +225,12 @@ export default [
       "unicorn/no-return-array-push": "off",
       // ── Unicorn v75 new rules (raise repo-wide errors, style-only / legacy patterns) ──
       "unicorn/prefer-combined-guards": "off",
+      // ── Unicorn v80 new rules (style-only preferences; existing APIs stay explicit) ──
+      // Multi-parameter helpers are part of the public/legacy function signatures.
+      "unicorn/prefer-options-parameter": "off",
+      // String#match() is used where a match array is convenient; RegExp#exec() is
+      // equivalent but the existing validations are deliberate and already tested.
+      "unicorn/prefer-regexp-exec": "off",
     },
     settings: {
       "import-x/resolver": {
