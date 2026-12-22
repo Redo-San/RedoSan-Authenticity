@@ -45,11 +45,11 @@
  * reports calibrated:false and verdict INCONCLUSIVE; no hard-coded
  * threshold is shipped. APCER/BPCER are NOT measured by this repository.
  *
- * Model integrity: when `modelSha256` is provided the bytes are fetched and
- * verified via WebCrypto (W3C SRI pattern) BEFORE a session is created. The
- * ONNX artifacts are NOT yet committed/digested at B5, so a default digest
- * is deliberately null; it is pinned at C2 (commit of the model assets +
- * VOICE_MODELS.md row).
+ * Model integrity: both committed ONNX artifacts have pinned SHA-256 values
+ * in MODELS and are fetched and verified with WebCrypto before session
+ * creation by default, even when an ONNX runtime is injected. Custom model
+ * URLs require an explicit modelSha256. verifyModel:false is an explicit
+ * development/test-only opt-out.
  *
  * Execution providers: WASM first. The WebGPU operator table lacks `Selu`
  * (used in the AASIST LGF) and `Reshape` has no GPU kernel, so WebGPU is
@@ -111,8 +111,8 @@ var VoiceAntiSpoof = {
    * byte-for-byte from the committed artifacts at C2 (2026-09-09, see
    * models/manifest.json + VOICE_MODELS.md).
    */
-  MODELS: {
-    "aasist-l": {
+  MODELS: Object.freeze({
+    "aasist-l": Object.freeze({
       id: "aasist-l",
       label: "AASIST-L (ASVspoof5, 0.085306 M params)",
       url: "https://huggingface.co/SpeechAntiSpoofingBenchmarks/AASIST-L/resolve/main/aasist-l.onnx",
@@ -121,8 +121,8 @@ var VoiceAntiSpoof = {
       parameters: 85306, // 0.085306 M (meta.yaml, upstream benchmark)
       sha256:
         "f43f0a638b52846f5d0e630c0a738d10e9306325945127c6f8662d559585f218",
-    },
-    aasist: {
+    }),
+    aasist: Object.freeze({
       id: "aasist",
       label: "AASIST (DeepVoice, full size)",
       url: "https://huggingface.co/SpeechAntiSpoofingBenchmarks/AASIST/resolve/main/aasist.onnx",
@@ -131,8 +131,8 @@ var VoiceAntiSpoof = {
       parameters: null, // not measured/verified in this repo (honest)
       sha256:
         "130e536266b7c537f9a13029e1612a9f392fd1cc827783683b6d1c062a3db5e1",
-    },
-  },
+    }),
+  }),
 
   _runtime: null,
   _session: null,
@@ -372,8 +372,8 @@ var VoiceAntiSpoof = {
    * @param {string} [options.runtimeUrl] Runtime bundle URL override
    * @param {string} [options.modelKey] 'aasist-l' (default) | 'aasist'
    * @param {string} [options.modelUrl] Model URL override
-   * @param {string} [options.modelSha256] Expected SHA-256 (when known)
-   * @param {boolean} [options.verifyModel] Force/skip integrity verification
+   * @param {string} [options.modelSha256] Required SHA-256 for a custom model URL
+   * @param {boolean} [options.verifyModel] Explicitly disable verification only for tests/dev
    * @param {string[]} [options.executionProviders] Defaults to ['wasm']
    * @returns {Promise<boolean>}
    */
@@ -402,23 +402,30 @@ var VoiceAntiSpoof = {
       return false;
     }
     modelUrl = options.modelUrl || model.url;
-    expected = options.modelSha256 || null;
-    if (expected) {
-      verify =
-        options.verifyModel === true ||
-        (options.verifyModel !== false && !options.runtime);
-      if (verify) {
-        try {
-          buffer = await this._fetchModelBytes(modelUrl);
-          if (!(await this._verifySha256(buffer, expected))) {
-            this._error =
-              "Model integrity verification failed (SHA-256 mismatch). Refusing to load the model.";
-            return false;
-          }
-        } catch (e) {
-          this._error = e.message;
+    expected =
+      modelUrl === model.url ? model.sha256 : options.modelSha256 || null;
+    if (modelUrl !== model.url && !expected) {
+      this._error =
+        "Custom model URLs require an explicit modelSha256 digest. Refusing to load the model.";
+      return false;
+    }
+    if (!expected || !/^[0-9a-f]{64}$/i.test(expected)) {
+      this._error =
+        "No valid SHA-256 digest is configured for the selected anti-spoof model.";
+      return false;
+    }
+    verify = options.verifyModel !== false;
+    if (verify) {
+      try {
+        buffer = await this._fetchModelBytes(modelUrl);
+        if (!(await this._verifySha256(buffer, expected))) {
+          this._error =
+            "Model integrity verification failed (SHA-256 mismatch). Refusing to load the model.";
           return false;
         }
+      } catch (e) {
+        this._error = e.message;
+        return false;
       }
     }
     if (!ort) {

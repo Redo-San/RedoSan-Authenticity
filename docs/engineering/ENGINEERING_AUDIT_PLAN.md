@@ -614,3 +614,11 @@ Before ending or pausing any session:
 - Strengthened the browser signing notice: its embedded signer is demo-only, its key is public in source, and its test certificate does not establish authorship or trusted production identity.
 - Replaced tests that expected fake C2PA signing/verification with regression tests for fail-closed behavior, legacy payload identification, raw payload extraction, CRC boundaries, and explicit non-validation reporting.
 - Validation: NOT RUN yet on this batch. Require CLI suite on Node 24/26, C2PA advanced tests, ESLint/Prettier/CSpell, CodeQL, and full PR CI. Official Node SDK integration and independent c2patool interoperability remain NOT RUN.
+
+
+### 2026-12-23 — Enforce Voice anti-spoof model integrity by default
+
+- The Voice anti-spoof registry already contained SHA-256 digests for both committed ONNX assets, but load() ignored those values and defaulted expected to null. Verification was also skipped whenever a runtime object was injected, which made a test/integration hook a production bypass.
+- load() now uses the registry digest for registry URLs, requires an explicit digest for any custom model URL, validates digest syntax, and verifies bytes by default regardless of runtime injection. Only the explicit verifyModel:false option bypasses verification; tests use this deliberately.
+- Added tests proving registry-digest fallback is used with an injected runtime, a mismatch prevents session creation, and a custom URL without an explicit digest is rejected.
+- Validation: NOT RUN yet on this batch; require Voice anti-spoof tests on Node 24/26 plus ESLint/Prettier and full PR CI.

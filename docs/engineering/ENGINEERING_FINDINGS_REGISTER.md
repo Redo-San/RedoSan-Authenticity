@@ -195,15 +195,13 @@ This register is a static review based on repository source/config and cited sta
 - **Recommended direction:** Remove the fast secret verifier or replace it with a carefully designed keyed verifier with a unique random salt and appropriate password-hardening where human-memorable secrets are allowed; otherwise require high-entropy generated keys and protect key lifecycle. Replace Xorshift expansion with a standard cryptographic construction (e.g. HKDF-Expand output or HMAC-DRBG) after cryptographic review. Do not claim ISO/IEC 24745 compliance based solely on self-tests.
 - **Validation:** Static implementation review PASS; offline-guessing proof-of-concept, cryptanalysis, and formal biometric template-protection review NOT RUN.
 
-### F-016 — Voice anti-spoof model SHA-256 metadata is not enforced by default
+### F-016 — Voice anti-spoof model integrity was not enforced by default
 
-- **Priority:** High (anti-spoof supply-chain integrity); **confidence:** High.
-- **Affected path:** `Voice_Biometric/voice_antispoof.js`.
-- **Evidence:** The `MODELS` registry defines a SHA-256 digest for each Hugging Face model artifact. In `load()`, however, `expected` is initialized only as `options.modelSha256 || null`, rather than falling back to `model.sha256`. The integrity check runs only when `expected` is truthy. The default model URLs resolve from mutable `main` branches.
-- **Impact:** Default anti-spoof model downloads are not checked against the digests already recorded in the source. A changed upstream artifact or compromised delivery path could change PAD behavior without triggering the documented mismatch rejection.
-- **Recommended direction:** Use the selected model registry's pinned digest by default; require an explicit digest for custom URLs; pin immutable Hugging Face revisions in addition to digest verification; add tests proving default loads reject altered bytes and custom URLs without a digest follow an explicit fail-closed or documented opt-in policy.
-- **Validation:** Static dataflow inspection PASS; tampered-model runtime test NOT RUN.
-
+- **Priority:** High (model supply-chain integrity); **confidence:** High.
+- **Affected path:** Voice_Biometric/voice_antispoof.js (model registry and load()).
+- **Evidence:** Both committed ONNX model entries already had 64-character SHA-256 pins, but load() set expected = options.modelSha256 || null, so the registry pins were never used. It also skipped verification by default whenever options.runtime was injected, allowing an integration to bypass integrity checks merely by supplying a runtime object.
+- **Remediation implemented:** Registry URLs now use the digest stored in MODELS. Custom model URLs require an explicit modelSha256. Digests are syntax-checked and verification is enabled by default regardless of runtime injection. Only the explicit verifyModel:false option disables verification for controlled development/tests.
+- **Validation:** Added regression tests for registry digest fallback with injected runtime, mismatch refusal before session creation, and custom URL without digest rejection. GitHub Actions validation pending.
 ### F-017 — Face model assets are fetched from a pinned package CDN path without per-file digest verification
 
 - **Priority:** Medium (supply-chain hardening); **confidence:** High for observed loading configuration.
