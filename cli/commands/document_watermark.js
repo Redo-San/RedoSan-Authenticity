@@ -2,7 +2,11 @@
 
 const path = require("node:path");
 const zlib = require("node:zlib");
-const { readDocumentText, writeFileText } = require("../utils");
+const {
+  readDocumentText,
+  writeFileText,
+  resolveOutputPath,
+} = require("../utils");
 
 /**
  *
@@ -579,7 +583,7 @@ async function runDocumentWatermark(action, opts) {
       opts.password || "",
     );
     var outPath = opts.output
-      ? path.resolve(opts.output)
+      ? resolveOutputPath(opts.output)
       : inputPath + ".watermarked.txt";
     writeFileText(outPath, watermarked);
     console.log("Watermarked text saved to: " + outPath);
@@ -590,8 +594,9 @@ async function runDocumentWatermark(action, opts) {
         : extract(text, opts.algo || "1", opts.password || "");
     if (msg) {
       if (opts.output) {
-        writeFileText(path.resolve(opts.output), msg);
-        console.log("Extracted message saved to: " + path.resolve(opts.output));
+        var outputPath = resolveOutputPath(opts.output);
+        writeFileText(outputPath, msg);
+        console.log("Extracted message saved to: " + outputPath);
       } else {
         console.log("\nExtracted message:\n" + msg);
       }

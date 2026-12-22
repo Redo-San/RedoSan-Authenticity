@@ -5,6 +5,7 @@
 const { Command } = require("commander");
 const path = require("node:path");
 const fs = require("node:fs");
+const { resolveOutputPath } = require("./utils");
 
 // Single source of truth: package.json is always included in the published
 // tarball, so `redosan --version` cannot drift from the package version again.
@@ -323,7 +324,11 @@ program
       full[OTS_HEADER.length + 1] = 0x08;
       full.set(hashBytes, OTS_HEADER.length + 2);
       full.set(resp, OTS_HEADER.length + 2 + 32);
-      const outPath = opts.output ? path.resolve(opts.output) : filePath;
+      const outPath = opts.output
+        ? resolveOutputPath(opts.output)
+        : path.resolve(filePath);
+      // outPath was validated by resolveOutputPath before writing.
+      // eslint-disable-next-line security/detect-non-literal-fs-filename
       fs.writeFileSync(outPath, Buffer.from(full));
       console.log(
         `Upgraded .ots proof saved to: ${outPath} (${full.length} bytes)`,

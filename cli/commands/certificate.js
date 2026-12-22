@@ -4,6 +4,7 @@ const crypto = require("node:crypto");
 const PDFDocument = require("pdfkit");
 const QRCode = require("qrcode");
 const JSZip = require("jszip");
+const { resolveOutputPath } = require("../utils");
 
 /**
  *
@@ -15,7 +16,7 @@ async function runCertificate(filePath, opts) {
 
   const format = (opts.format || "pdf").toLowerCase();
   const outPath = opts.output
-    ? path.resolve(opts.output)
+    ? resolveOutputPath(opts.output)
     : path.resolve(`passport.${format}`);
 
   const qrVerData = buildQRVerificationJSON(data);
@@ -54,6 +55,8 @@ async function runCertificate(filePath, opts) {
     }
   }
 
+  // outPath was validated by resolveOutputPath before writing.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   fs.writeFileSync(outPath, output);
   console.log(`Digital Passport generated: ${outPath}`);
 }
@@ -111,7 +114,10 @@ async function buildCertData(filePath, opts) {
   };
 
   // Image file
+  // Certificate source and optional evidence files are user-selected inputs.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   if (filePath && fs.existsSync(filePath)) {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     const fbuf = fs.readFileSync(filePath);
     const ext = path.extname(filePath).toLowerCase();
     const mimeMap = {
@@ -142,21 +148,27 @@ async function buildCertData(filePath, opts) {
   }
 
   // Watermark result file
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   if (opts.watermark && fs.existsSync(opts.watermark)) {
     data.watermark = true;
     data.watermarkAlgo = path.basename(opts.watermark);
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     data.watermarkResult = fs.readFileSync(opts.watermark, "utf8");
   }
 
   // Pixel injection result file
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   if (opts.pixelInjection && fs.existsSync(opts.pixelInjection)) {
     data.pixelInjection = true;
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     data.piResultHtml = fs.readFileSync(opts.pixelInjection, "utf8");
   }
 
   // Fingerprint JSON file (the original <file> argument, but separate option too)
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   if (opts.fingerprint && fs.existsSync(opts.fingerprint)) {
     try {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename
       const fpText = fs.readFileSync(opts.fingerprint, "utf8");
       data.fpResult = JSON.parse(fpText);
       data.fingerprint = true;
@@ -166,8 +178,10 @@ async function buildCertData(filePath, opts) {
   }
 
   // DID identity file
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   if (opts.did && fs.existsSync(opts.did)) {
     try {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename
       const didText = fs.readFileSync(opts.did, "utf8");
       const didData = JSON.parse(didText);
       if (didData.signature) data.didSig = didData;
@@ -178,8 +192,10 @@ async function buildCertData(filePath, opts) {
   }
 
   // Timestamp file
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   if (opts.timestamp && fs.existsSync(opts.timestamp)) {
     data.timestamp = true;
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     const tsStat = fs.statSync(opts.timestamp);
     data.tsResult = `Timestamp file: ${path.basename(
       opts.timestamp,
@@ -187,8 +203,10 @@ async function buildCertData(filePath, opts) {
   }
 
   // Also read the <filePath> argument — if it's a fingerprint JSON, use it
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   if (filePath && !data.fpResult && fs.existsSync(filePath)) {
     try {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename
       const fpText = fs.readFileSync(filePath, "utf8");
       const parsed = JSON.parse(fpText);
       // Only treat as fingerprint if it has hashes
