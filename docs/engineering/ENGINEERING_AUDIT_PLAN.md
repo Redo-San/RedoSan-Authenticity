@@ -582,3 +582,15 @@ Before ending or pausing any session:
 - Reworked both Python interoperability shell commands as YAML folded block scalars. This avoids ambiguous embedded quoting and allows actionlint to parse the workflow reliably.
 - Removed the duplicate blank line reported by Markdownlint (MD012) in this audit plan.
 - Replaced the URL-substring extraction in the upgrade-instructions test with an exact expected-line assertion. Since the product emits a fixed official URL, comparing the complete generated line is stricter than extracting and partially sanitizing a URL; lookalike-host test cases were removed because they only tested the platform URL parser, not this implementation.
+
+
+### 2026-12-23 — DID CLI key protection and identifier correctness
+
+- Corrected F-028's prior permission assessment: writeFileAtomic() creates its same-directory staging file with mode 0600; on POSIX the published hard link retains that mode. The earlier assertion that the current writer ordinarily creates a 0644 file was stale. Windows ACL behavior remains platform-dependent and requires validation.
+- Implemented a versioned encrypted DID identity envelope: PKCS#8 private keys are protected with scrypt (fixed bounded parameters) and AES-256-GCM; salts and nonces use Node's CSPRNG; authentication tags are verified before key use. KDF parameters are fixed and validated rather than trusted from identity-file input.
+- New identities no longer serialize plaintext private keys. Interactive passphrase entry is non-echoing and requires confirmation; non-interactive use must explicitly select --passphrase-stdin and provide two lines during generation or one line during signing. Passphrases are never accepted as command-line arguments.
+- Corrected DID construction for Ed25519 and P-256 using public-key bytes, registered multicodec varints, and base58btc multibase. RSA is rejected for did:key generation in this CLI because this profile does not define a supported RSA encoding.
+- Signing validates that the public key derives the stored DID, decrypts only for the operation, and uses the selected algorithm's signing operation. Legacy plaintext identity files fail closed.
+- Added tests for Ed25519/P-256 multicodec payloads, encryption/decryption and authentication failure, bounded KDF parameters, plaintext-key absence, POSIX file mode, legacy rejection, and an Ed25519 signing/verification round trip.
+- Local test execution: NOT RUN in this remote GitHub editing session. Required validation: npm run test:core, CLI suite on Node 24/26, ESLint/Prettier/CSpell, CodeQL, and full CI on the consolidated commit. Windows ACL behavior and independent did:key resolver interoperability remain NOT RUN.
+- Next action: inspect the updated DID command and tests on the new head, then use fresh GitHub Actions results to resolve any failures before moving to the next critical finding.

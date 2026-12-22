@@ -230,10 +230,12 @@ program
 // ── DID Identity command ──
 program
   .command("did")
-  .description("Generate DID keypair or sign a file fingerprint")
+  .description("Generate encrypted DID keypair or sign a file")
   .argument("<action>", "Action: generate, sign")
   .argument("[file]", "File to sign (sign mode)")
   .option("--algo <type>", "Key algorithm: Ed25519, P-256 (generate mode)")
+  .option("--identity <file>", "Encrypted identity file to use (sign mode)")
+  .option("--passphrase-stdin", "Read passphrase from stdin (one line for sign; two for generate)")
   .option("-o, --output <file>", "Output path")
   .option("--force", "Replace an existing output file")
   .action(async (action, file, opts) => {

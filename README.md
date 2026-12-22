@@ -257,9 +257,9 @@ build steps and distribution notes live in [`extension/`](extension/README.md).
 | `redosan c2pa sign <file>`                                    | Sign with C2PA provenance metadata                  |
 | `redosan c2pa read <file>`                                    | Read C2PA manifest from JPEG/PNG                    |
 | `redosan c2pa verify <file>`                                  | Verify C2PA digital signatures                      |
-| `redosan did generate`                                        | Generate DID key pair (Ed25519/P-256/RSA)           |
+| `redosan did generate`                                        | Generate encrypted Ed25519/P-256 DID identity      |
 | `redosan did sign <file>`                                     | Sign file with DID private key                      |
-| `redosan did verify <file>`                                   | Verify DID signature                                |
+
 | `redosan certificate generate`                                | Generate PDF/DOCX/EPUB certificate                  |
 | `redosan forensic <file>`                                     | Analyze image for tampering                         |
 | `redosan converter <file>`                                    | Convert files between formats                       |
@@ -295,10 +295,11 @@ redosan document-watermark embed -i doc.txt -s "secret" -o watermarked.txt -a wh
 # C2PA
 redosan c2pa sign document.pdf --claim "Created by Me" --author "Name"
 
-# DID
-redosan did generate --algorithm Ed25519
-redosan did sign document.txt --private-key key.pem
-redosan did verify document.txt --signature sig.json --did-doc doc.json
+# DID (passphrase is entered through a hidden terminal prompt)
+redosan did generate --algo Ed25519
+redosan did sign document.txt --identity did-identity.json
+# For secret-manager/pipeline use, pass two lines to generate and one to sign:
+# secret-manager-command | redosan did generate --passphrase-stdin
 
 # Timestamp
 redosan timestamp create document.pdf -o proof.ots
