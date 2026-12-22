@@ -1,58 +1,59 @@
 // ── CLI: Converter Command Tests ──
-// Tests for cli/commands/converter.js — runConverter (CLI handler)
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
-const path = require("path");
-const fs = require("fs");
-const vm = require("vm");
+const path = require("node:path");
+const fs = require("node:fs");
+const vm = require("node:vm");
 
-// Helper: load the converter command in a fresh sandbox per call
 function loadCmd(mocks) {
   const src = fs.readFileSync(
     path.join(__dirname, "..", "commands", "converter.js"),
     "utf8",
   );
-
   const logLines = [];
   const errLines = [];
-
+  const execCalls = [];
+  const commitCalls = [];
   const mockFS = {
     existsSync: mocks.existsSync || (() => true),
-    copyFileSync: mocks.copyFileSync || (() => {}),
+    promises: {
+      access: async (candidate) => {
+        if (!(mocks.existsSync || (() => true))(candidate)) {
+          const error = new Error("ENOENT");
+          error.code = "ENOENT";
+          throw error;
+        }
+      },
+    },
+    mkdtempSync: () => "/tmp/redosan-converter-stage",
+    rmSync: (...args) => {
+      if (mocks.rmSync) mocks.rmSync(...args);
+    },
   };
-
   const mockCP = {
     execFileSync: mocks.execFileSync || (() => Buffer.from("")),
   };
-
   const mockSharp =
     mocks.sharp ||
-    (() => ({
-      toFile: async () => {},
-    }));
-
+    (() => {
+      throw new Error("sharp module not found");
+    });
   const mockConsole = {
     log: (...args) => logLines.push(args.join(" ")),
     error: (...args) => errLines.push(args.join(" ")),
   };
-
-  let exitCode = null;
   const mockProcess = Object.assign({}, process, {
-    exit: (code) => {
-      exitCode = code;
-      throw new Error(`EXIT:${code}`);
-    },
-    argv: mocks.argv || process.argv,
+    exitCode: null,
   });
-
   const sandbox = Object.assign({}, globalThis, {
     require: (mod) => {
       if (mod === "node:path" || mod === "path") return path;
       if (mod === "node:fs" || mod === "fs") return mockFS;
-      if (mod === "node:child_process" || mod === "child_process")
+      if (mod === "node:child_process" || mod === "child_process") {
         return mockCP;
+      }
+      if (mod === "../utils") return mockUtils;
       if (mod === "sharp") return mockSharp;
-      // For modules actually needed
       return require(mod);
     },
     __dirname: path.resolve(__dirname, "..", "commands"),
@@ -60,61 +61,38 @@ function loadCmd(mocks) {
     exports: {},
     console: mockConsole,
     process: mockProcess,
-    Buffer: Buffer,
-    setTimeout: setTimeout,
-    clearTimeout: clearTimeout,
-    URL: URL,
   });
-
   vm.runInNewContext(src, sandbox, {
     filename: path.resolve(__dirname, "..", "commands", "converter.js"),
   });
-
   return {
     runConverter: sandbox.module.exports.runConverter,
     logLines,
     errLines,
-    exitCode: () => exitCode,
+    execCalls,
+    commitCalls,
+    exitCode: () => mockProcess.exitCode,
   };
 }
 
 describe("Converter Command — runConverter", () => {
-  it("should exit when input file not found", async () => {
-    const cmd = loadCmd({
-      existsSync: () => false,
-    });
-
-    try {
-      await cmd.runConverter("nonexistent.jpg", { format: "png" });
-    } catch (e) {
-      // expected
-    }
-
+  it("exits when the input file does not exist", async () => {
+    const cmd = loadCmd({ existsSync: () => false });
+    await cmd.runConverter("missing.jpg", { format: "png" });
     assert.equal(cmd.exitCode(), 1);
-    assert.ok(cmd.errLines.some((l) => l.includes("File not found")));
+    assert.ok(cmd.errLines.some((line) => line.includes("File not found")));
   });
 
-  it("should exit when format option is missing", async () => {
-    const cmd = loadCmd({
-      existsSync: () => true,
-    });
-
-    try {
-      await cmd.runConverter("test.jpg", {});
-    } catch (e) {
-      // expected
-    }
-
+  it("exits when the target format is missing", async () => {
+    const cmd = loadCmd({});
+    await cmd.runConverter("input.jpg", {});
     assert.equal(cmd.exitCode(), 1);
-    assert.ok(
-      cmd.errLines.some(
-        (l) => l.includes("format") || l.includes("Target format"),
-      ),
-    );
+    assert.ok(cmd.errLines.some((line) => line.includes("Target format")));
   });
 
-  it("should copy image file when no conversion libraries available", async () => {
-    let copyCalled = false;
+  it(
+    "uses the sharp CLI with an argument array and commits the staged output",
+    async () => {
     const cmd = loadCmd({
       existsSync: (p) => {
         if (typeof p !== "string") return false;
@@ -133,27 +111,28 @@ describe("Converter Command — runConverter", () => {
         throw new Error("sharp module not found");
       },
     });
-
-    try {
-      await cmd.runConverter("test.jpg", { format: "png" });
-    } catch (e) {
-      // expected or not depending on fallback
-    }
-
-    // Fallback is fs.copyFileSync
-    assert.ok(copyCalled, "Should have fallen back to copy");
+    await cmd.runConverter("input.jpg", {
+      format: "webp",
+      output: "/tmp/output.webp",
+    });
+    assert.equal(cmd.execCalls.length, 1);
+    assert.ok(cmd.execCalls[0].command.includes("sharp"));
+    assert.deepEqual(
+      Array.from(cmd.execCalls[0].args).slice(0, 2),
+      ["-i", path.resolve("input.jpg")],
+    );
+    assert.equal(cmd.commitCalls.length, 1);
+    assert.equal(cmd.commitCalls[0].outputPath, "/tmp/output.webp");
+    assert.equal(cmd.commitCalls[0].options.force, false);
   });
 
-  it("should convert image via sharp npm package", async () => {
+  it("uses the sharp package when the CLI binary is unavailable", async () => {
+    let sharpOutput;
     const cmd = loadCmd({
-      existsSync: (p) => {
-        // Sharp CLI bin does not exist
-        if (typeof p === "string" && p.includes("sharp")) return false;
-        return true;
-      },
-      sharp: (input) => ({
-        toFile: async (outPath) => {
-          // success
+      existsSync: (candidate) => candidate === path.resolve("input.jpg"),
+      sharp: () => ({
+        toFile: async (outputPath) => {
+          sharpOutput = outputPath;
         },
       }),
     });
@@ -187,12 +166,9 @@ describe("Converter Command — runConverter", () => {
         return Buffer.from("ok");
       },
     });
-
-    await cmd.runConverter("test.jpg", { format: "png" });
-
-    // magick succeeds silently (inner try completes, no log in that path)
-    // The function should complete without throwing / exiting
-    assert.equal(cmd.exitCode(), null, "Should not exit with error");
+    assert.ok(sharpOutput.endsWith("output.avif"));
+    assert.equal(cmd.commitCalls[0].options.force, true);
+    assert.equal(cmd.execCalls.length, 0);
   });
 
   it("should pass ImageMagick paths as separate arguments", async () => {
@@ -219,7 +195,7 @@ describe("Converter Command — runConverter", () => {
     ]);
   });
 
-  it("should handle non-image formats via ffmpeg CLI", async () => {
+  it("fails closed when no image conversion backend succeeds", async () => {
     const cmd = loadCmd({
       existsSync: (p) => {
         // ffmpeg.min.js does not exist
@@ -235,17 +211,13 @@ describe("Converter Command — runConverter", () => {
         return Buffer.from("ffmpeg success");
       },
     });
-
-    try {
-      await cmd.runConverter("test.mp4", { format: "avi" });
-    } catch (e) {
-      // expected
-    }
-
-    // Should have tried ffmpeg via execSync
+    await cmd.runConverter("input.jpg", {
+      format: "png",
+      output: "/tmp/output.png",
+    });
+    assert.equal(cmd.commitCalls.length, 0);
     assert.ok(
-      cmd.logLines.some((l) => l.includes("ffmpeg") || l.includes("Converted")),
-      "Should use ffmpeg: " + cmd.logLines.join("; "),
+      cmd.errLines.some((line) => line.includes("No image conversion backend")),
     );
   });
 
@@ -260,44 +232,30 @@ describe("Converter Command — runConverter", () => {
         throw new Error("ffmpeg not found");
       },
     });
-
-    try {
-      await cmd.runConverter("test.mp4", { format: "webm" });
-    } catch (e) {
-      // expected or not
-    }
-
-    assert.ok(
-      copyCalled || cmd.logLines.some((l) => l.includes("Copied")),
-      "Should have fallen back to copy: " + cmd.logLines.join("; "),
+    assert.equal(cmd.execCalls[0].command, "ffmpeg");
+    assert.deepEqual(
+      Array.from(cmd.execCalls[0].args).slice(0, 3),
+      ["-y", "-i", path.resolve("input.mp4")],
     );
+    assert.equal(cmd.commitCalls.length, 1);
   });
 
-  it("should use built-in ffmpeg WASM when available", async () => {
-    let copyCalled = false;
+  it("fails closed when FFmpeg conversion fails", async () => {
     const cmd = loadCmd({
-      existsSync: (p) => {
-        // ffmpeg.min.js exists
-        if (typeof p === "string" && p.includes("ffmpeg.min.js")) return true;
-        return typeof p === "string" && p.includes("test.mp4");
-      },
-      copyFileSync: (src, dst) => {
-        copyCalled = true;
+      execFileSync: () => {
+        throw new Error("ffmpeg unavailable");
       },
     });
-
-    await cmd.runConverter("test.mp4", { format: "avi" });
-
-    // ffmpeg WASM path exists → copies file and logs
-    assert.ok(copyCalled, "Should copy when ffmpeg WASM is available");
-    assert.ok(
-      cmd.logLines.some((l) => l.includes("ffmpeg") || l.includes("Output")),
-      "Should log ffmpeg WASM usage",
-    );
+    await cmd.runConverter("input.mp4", {
+      format: "avi",
+      output: "/tmp/output.avi",
+    });
+    assert.equal(cmd.commitCalls.length, 0);
+    assert.ok(cmd.errLines.some((line) => line.includes("FFmpeg unavailable")));
   });
 
-  it("should handle conversion error and exit with code 1", async () => {
-    let copyCalled = false;
+  it("passes shell metacharacters as literal input arguments", async () => {
+    const maliciousName = 'input"; touch /tmp/redosan-shell-injection; ".jpg';
     const cmd = loadCmd({
       existsSync: (p) =>
         (typeof p === "string" && p.includes("test.jpg")) || false,
@@ -311,16 +269,27 @@ describe("Converter Command — runConverter", () => {
         throw new Error("magick also fails");
       },
     });
+    await cmd.runConverter(maliciousName, {
+      format: "png",
+      output: "/tmp/output.png",
+    });
+    assert.equal(cmd.execCalls[0].command, "magick");
+    assert.equal(cmd.execCalls[0].args[0], path.resolve(maliciousName));
+    assert.equal(cmd.execCalls[0].args.length, 2);
+  });
 
-    try {
-      await cmd.runConverter("test.jpg", { format: "png" });
-    } catch (e) {
-      // expected when all paths fail
-    }
-
-    // Should have tried copy as last resort (which is in the imageFormats else path)
-    // Actually image path: sharp fails → magick fails → copyFileSync → returns
-    // The copy fallback succeeds so exitCode stays null
-    assert.ok(copyCalled, "Should copy as last resort");
+  it("cleans its staging directory after a successful commit", async () => {
+    const removed = [];
+    const cmd = loadCmd({
+      existsSync: (candidate) =>
+        candidate === path.resolve("input.jpg") || candidate.includes("sharp"),
+      rmSync: (...args) => removed.push(args),
+    });
+    await cmd.runConverter("input.jpg", {
+      format: "webp",
+      output: "/tmp/output.webp",
+    });
+    assert.equal(removed.length, 1);
+    assert.equal(removed[0][1].recursive, true);
   });
 });

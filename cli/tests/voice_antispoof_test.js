@@ -448,6 +448,85 @@ describe("VoiceAntiSpoof — branch coverage (error/edge paths)", () => {
     );
   });
 
+  it(
+    "verifies the registry-pinned digest by default with an injected runtime",
+    async () => {
+      const model = AntiSpoof.MODELS["aasist-l"];
+      const originalFetch = AntiSpoof._fetchModelBytes;
+      const originalVerify = AntiSpoof._verifySha256;
+      const modelBytes = new Uint8Array([1, 2, 3, 4]).buffer;
+      let fetchedUrl;
+      let receivedDigest;
+      let sessionInput;
+      const runtime = fakeRuntime();
+      runtime.InferenceSession.create = async (input) => {
+        sessionInput = input;
+        return {
+          outputNames: ["logits"],
+          run: async () => ({
+            logits: { data: new Float32Array([-1, 1]) },
+          }),
+        };
+      };
+      AntiSpoof._fetchModelBytes = async (url) => {
+        fetchedUrl = url;
+        return modelBytes;
+      };
+      AntiSpoof._verifySha256 = async (buffer, expected) => {
+        receivedDigest = expected;
+        return buffer === modelBytes;
+      };
+      try {
+        const ok = await AntiSpoof.load({
+          runtime,
+          modelKey: "aasist-l",
+        });
+        assert.equal(ok, true);
+        assert.equal(fetchedUrl, model.url);
+        assert.equal(receivedDigest, model.sha256);
+        assert.equal(sessionInput, modelBytes);
+      } finally {
+        AntiSpoof._fetchModelBytes = originalFetch;
+        AntiSpoof._verifySha256 = originalVerify;
+        AntiSpoof.reset();
+      }
+    },
+  );
+
+  it("rejects a model hash mismatch before creating an ONNX session", async () => {
+    const originalFetch = AntiSpoof._fetchModelBytes;
+    const originalVerify = AntiSpoof._verifySha256;
+    let sessionCreated = false;
+    const runtime = fakeRuntime();
+    runtime.InferenceSession.create = async () => {
+      sessionCreated = true;
+      return {};
+    };
+    AntiSpoof._fetchModelBytes = async () => new Uint8Array([1, 2, 3]).buffer;
+    AntiSpoof._verifySha256 = async () => false;
+    try {
+      const ok = await AntiSpoof.load({ runtime, modelKey: "aasist-l" });
+      assert.equal(ok, false);
+      assert.match(AntiSpoof.getError(), /SHA-256 mismatch/);
+      assert.equal(sessionCreated, false);
+    } finally {
+      AntiSpoof._fetchModelBytes = originalFetch;
+      AntiSpoof._verifySha256 = originalVerify;
+      AntiSpoof.reset();
+    }
+  });
+
+  it("requires an explicit digest for a custom model URL", async () => {
+    const ok = await AntiSpoof.load({
+      runtime: fakeRuntime(),
+      modelKey: "aasist-l",
+      modelUrl: "https://example.invalid/custom.onnx",
+      verifyModel: false,
+    });
+    assert.equal(ok, false);
+    assert.match(AntiSpoof.getError(), /explicit modelSha256 digest/);
+  });
+
   it("load() returns false when all providers fail (line 219)", async () => {
     const rt = fakeRuntime(new Float32Array([-1, 1]));
     rt.InferenceSession.create = async function () {
@@ -459,7 +538,7 @@ describe("VoiceAntiSpoof — branch coverage (error/edge paths)", () => {
   });
 
   it("load() with no options defaults to empty object (line 163)", async () => {
-    const ok = await AntiSpoof.load();
+    const ok = await AntiSpoof.load({ verifyModel: false });
     assert.equal(ok, false);
   });
 

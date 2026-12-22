@@ -586,14 +586,12 @@ async function refreshPasskeyStatus() {
  * @returns {Promise<void>}
  */
 async function handlePasskeyRegister() {
-  var cred, passkey, regBtn;
+  var cred, passkey, regBtn, existingPasskey, vaultKey, prfBytes, prfAssertion;
+  var protectedTemplates = false;
   if (!faceRegistry) {
     setStatus(
       "face-status",
-      __(
-        "face.status.faceRegistryNotInitialized",
-        "Face Registry not initialized.",
-      ),
+      __("face.status.faceRegistryNotInitialized", "Face Registry not initialized."),
     );
     return;
   }
@@ -607,17 +605,14 @@ async function handlePasskeyRegister() {
   if (!FaceWebauthn.isAvailable()) {
     setStatus(
       "face-status",
-      __(
-        "face.passkey_unavailable",
-        "WebAuthn is not available on this device or browser.",
-      ),
+      __("face.passkey_unavailable", "WebAuthn is not available on this device or browser."),
     );
     return;
   }
   regBtn = document.getElementById("face-passkey-register-btn");
   if (regBtn) regBtn.disabled = true;
   try {
-    var vaultKey = null;
+    existingPasskey = await faceRegistry.getMeta("passkey");
     cred = await FaceWebauthn.register();
     passkey = {
       v: 1,
@@ -625,73 +620,64 @@ async function handlePasskeyRegister() {
       createdAt: new Date().toISOString(),
       prf: false,
     };
-    // Encrypt the credential reference with a PRF-derived vault key when the
-    // authenticator supports the PRF extension. PRF is requested during a
-    // second (step-up) assertion right after registration; the derived key
-    // never leaves the authenticator's secure element and is re-derived each
-    // session. The plaintext credentialId/rawId live ONLY inside the cipher,
-    // so the stored record is opaque without a fresh authenticator assertion.
-    // If PRF is unavailable, fall back to plaintext storage with a warning
-    // (the reference is public by design — no private key is ever stored).
     if (typeof crypto !== "undefined" && crypto.subtle) {
       try {
         var salt = FaceWebauthn.randomChallenge(16);
-        var prfAssertion = await FaceWebauthn.authenticate({
+        prfAssertion = await FaceWebauthn.authenticate({
           prfSalt: salt,
           userVerification: "required",
           allowCredentials: [{ id: cred.id, transports: ["internal"] }],
         });
-        var prfBytes = FaceWebauthn.prfOutput(prfAssertion);
-        if (prfBytes) {
-          vaultKey = await FaceWebauthn.deriveVaultKey(
-            prfBytes,
-            FACE_VAULT_INFO,
+        prfBytes = FaceWebauthn.prfOutput(prfAssertion);
+      } catch (prfError) {
+        if (existingPasskey && existingPasskey.prf) {
+          throw new Error(
+            "The existing PRF-protected registry cannot be rebound because the new passkey PRF assertion failed.",
           );
-          var cipher = await FaceWebauthn.encryptJSON(vaultKey, {
-            credentialId: cred.id,
-            rawId: cred.rawId,
-          });
-          passkey.prf = true;
-          passkey.salt = salt;
-          passkey.cipher = cipher;
+        }
+        prfBytes = null;
+      }
+      if (prfBytes) {
+        vaultKey = await FaceWebauthn.deriveVaultKey(prfBytes, FACE_VAULT_INFO);
+        passkey.prf = true;
+        passkey.salt = salt;
+        passkey.cipher = await FaceWebauthn.encryptJSON(vaultKey, {
+          credentialId: cred.id,
+          rawId: cred.rawId,
+        });
+        if (typeof faceRegistry.activateVaultKey === "function") {
+          await faceRegistry.activateVaultKey(vaultKey, passkey);
+          protectedTemplates = true;
         } else {
-          passkey.credentialId = cred.id;
-          passkey.rawId = cred.rawId;
-          console.warn(
-            "[face] WebAuthn PRF not supported — passkey stored as plaintext reference.",
-          );
+          throw new Error("Atomic passkey activation is unavailable");
         }
-      } catch (encErr) {
-        if (cred && cred.id) {
-          passkey.credentialId = cred.id;
-          passkey.rawId = cred.rawId;
-        }
-        console.warn(
-          "[face] PRF encryption failed — passkey stored as plaintext reference.",
-          encErr,
+      }
+    }
+    if (!protectedTemplates) {
+      if (existingPasskey && existingPasskey.prf) {
+        throw new Error(
+          "The existing PRF-protected registry cannot be replaced without authenticating its current vault key.",
         );
       }
-    } else {
+      passkey.prf = false;
       passkey.credentialId = cred.id;
       passkey.rawId = cred.rawId;
-    }
-    await faceRegistry.setMeta("passkey", passkey);
-    // The PRF-derived vault key now transparently encrypts biometric
-    // templates at rest — automatic, no passphrase needed.
-    if (vaultKey) {
-      try {
-        faceRegistry.setVaultKey(vaultKey);
-        await faceRegistry.sealAllPlaintext();
-      } catch (sealErr) {
-        console.warn("[face] automatic template encryption skipped:", sealErr);
-      }
+      await faceRegistry.setMeta("passkey", passkey);
+      console.warn(
+        "[face] Passkey registered, but biometric template encryption is not active or could not be confirmed.",
+      );
     }
     setStatus(
       "face-status",
-      __(
-        "face.passkey_saved",
-        "Passkey saved — this registry is now protected by a second factor.",
-      ),
+      protectedTemplates
+        ? __(
+            "face.passkey_saved",
+            "Passkey saved — all registry records are encrypted, and PRF records are verified with this passkey.",
+          )
+        : __(
+            "face.passkey_saved_unprotected",
+            "Passkey saved, but biometric template encryption could not be confirmed. Do not treat this passkey as protecting stored templates.",
+          ),
     );
   } catch (error) {
     setStatus(
@@ -701,6 +687,7 @@ async function handlePasskeyRegister() {
         .join(error.message),
     );
   }
+  if (regBtn) regBtn.disabled = false;
   await refreshPasskeyStatus();
 }
 
@@ -1190,8 +1177,9 @@ function faceConsentClear() {
     if (typeof sessionStorage !== "undefined") {
       sessionStorage.removeItem(FACE_CONSENT_KEY);
     }
+    return faceConsentLoad() === null;
   } catch (e) {
-    // ignore
+    return false;
   }
 }
 
@@ -1282,7 +1270,7 @@ async function handleFaceConsentAccept() {
  * @returns {Promise<void>}
  */
 async function handleFaceConsentWithdraw() {
-  var panel, statusEl, imgEl, startBtn, runBtn;
+  var panel, statusEl, imgEl, startBtn, runBtn, eraseError, consentCleared;
   if (
     typeof confirm === "function" &&
     !confirm(
@@ -1294,13 +1282,9 @@ async function handleFaceConsentWithdraw() {
   ) {
     return;
   }
-  faceConsentClear();
-  if (faceRegistry) {
-    try {
-      await faceRegistry.clear();
-    } catch (e) {
-      // registry failure must not block the withdrawal
-    }
+  consentCleared = faceConsentClear();
+  if (!consentCleared) {
+    eraseError = new Error("Consent record removal could not be confirmed");
   }
   panel = document.getElementById("face-consent-panel");
   if (panel) panel.style.display = "";
@@ -1312,12 +1296,36 @@ async function handleFaceConsentWithdraw() {
   if (startBtn) startBtn.disabled = true;
   runBtn = document.getElementById("face-run");
   if (runBtn) runBtn.disabled = true;
-  if (typeof listRegisteredFaces === "function") await listRegisteredFaces();
+  if (!faceRegistry || typeof faceRegistry.clear !== "function") {
+    eraseError = new Error("Face registry is unavailable; deletion is not confirmed");
+  } else {
+    try {
+      await faceRegistry.clear();
+    } catch (error) {
+      eraseError = error;
+    }
+  }
+  if (eraseError) {
+    setStatus(
+      "face-status",
+      "Consent withdrawn and collection disabled, but stored biometric data deletion could not be confirmed: " +
+        eraseError.message +
+        ". Retry deletion before relying on erasure.",
+    );
+    return;
+  }
+  if (typeof listRegisteredFaces === "function") {
+    try {
+      await listRegisteredFaces();
+    } catch (error) {
+      console.warn("[face] Registry was erased, but the list view could not refresh:", error);
+    }
+  }
   setStatus(
     "face-status",
     __(
       "face.consent_withdrawn",
-      "Consent withdrawn — stored biometric data deleted.",
+      "Consent withdrawn — stored biometric data and registry metadata deleted.",
     ),
   );
 }
@@ -3579,7 +3587,7 @@ async function handleFaceUnlock() {
  * Export the registry to a JSON backup file (encrypted when passphrase given).
  */
 async function handleFaceBackup() {
-  var pass, backup, blob;
+  var pass, backup, blob, allowPlaintext;
   if (!faceRegistry) return;
   if (typeof FaceCrypto === "undefined") {
     setStatus(
@@ -3590,8 +3598,18 @@ async function handleFaceBackup() {
   }
   pass = document.getElementById("face-lock-pass");
   pass = pass && pass.value ? pass.value : "";
+  allowPlaintext = false;
+  if (!pass) {
+    allowPlaintext = confirm(
+      "WARNING: This backup will contain readable biometric descriptors for plaintext and unlocked PRF records. Anyone with the file may access them. Continue with an unencrypted backup?",
+    );
+    if (!allowPlaintext) return;
+  }
   try {
-    backup = await faceRegistry.exportBackup(pass || null);
+    backup = await faceRegistry.exportBackup(
+      pass || null,
+      { allowPlaintext: allowPlaintext },
+    );
     blob = new Blob([JSON.stringify(backup, null, 2)], {
       type: "application/json",
     });
@@ -3600,7 +3618,7 @@ async function handleFaceBackup() {
       "face-status",
       pass
         ? __("face.backup_done_enc", "Backup exported (encrypted).")
-        : __("face.backup_done", "Backup exported."),
+        : "Unencrypted backup exported after explicit warning confirmation. Protect this file.",
     );
   } catch (error) {
     setStatus(
@@ -3628,12 +3646,28 @@ async function handleFaceRestore() {
   }
   file = fileEl.files[0];
   try {
+    var maxBytes =
+      typeof FaceRegistry !== "undefined" && FaceRegistry.MAX_BACKUP_BYTES
+        ? FaceRegistry.MAX_BACKUP_BYTES
+        : 10 * 1024 * 1024;
+    if (typeof file.size === "number" && file.size > maxBytes) {
+      throw new RangeError("Backup exceeds the 10 MB maximum file size");
+    }
     text = await file.text();
+    if (
+      (typeof TextEncoder !== "undefined"
+        ? new TextEncoder().encode(text).byteLength
+        : text.length * 2) > maxBytes
+    ) {
+      throw new RangeError("Backup exceeds the 10 MB maximum file size");
+    }
     backup = JSON.parse(text);
   } catch (e) {
     setStatus(
       "face-status",
-      __("face.restore_bad_file", "Restore error: not a valid backup file."),
+      e instanceof RangeError
+        ? "Restore error: " + e.message
+        : __("face.restore_bad_file", "Restore error: not a valid backup file."),
     );
     return;
   }

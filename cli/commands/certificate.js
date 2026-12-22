@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const crypto = require("node:crypto");
 const PDFDocument = require("pdfkit");
 const QRCode = require("qrcode");
+const { writeFileAtomic } = require("../utils");
 const JSZip = require("jszip");
 const { resolveOutputPath } = require("../utils");
 

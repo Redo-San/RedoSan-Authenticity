@@ -65,6 +65,7 @@ program
   )
   .option("-j, --json", "Output as JSON")
   .option("-o, --output <file>", "Save results to a file")
+  .option("--force", "Replace an existing output file")
   .action(async (filePath, opts) => {
     const { runFingerprint } = require("./commands/fingerprint");
     await runFingerprint(filePath, opts);
@@ -80,6 +81,7 @@ program
       .requiredOption("-i, --image <file>", "Cover image")
       .option("-s, --secret <file>", "Secret file to embed")
       .requiredOption("-o, --output <file>", "Output image path")
+      .option("--force", "Replace an existing output file")
       .option("-p, --password <pass>", "Password")
       .option("-a, --algo <type>", "Algorithm (default: lsb)")
       .action(async (opts) => {
@@ -92,6 +94,7 @@ program
       .description("Extract a watermark from an image")
       .requiredOption("-i, --image <file>", "Watermarked image")
       .option("-o, --output <file>", "Extracted data output path")
+      .option("--force", "Replace an existing output file")
       .option("-p, --password <pass>", "Password")
       .option("-a, --algo <type>", "Algorithm (default: lsb)")
       .action(async (opts) => {
@@ -107,6 +110,7 @@ program
   .argument("<file>", "Path to the image file")
   .option("-j, --json", "Output as JSON")
   .option("-o, --output <file>", "Save results to a file")
+  .option("--force", "Replace an existing output file")
   .action(async (filePath, opts) => {
     const { runMetadata } = require("./commands/metadata");
     await runMetadata(filePath, opts);
@@ -122,6 +126,7 @@ program
     "-o, --output <file>",
     "Output .ots file (create) or .ots proof file (verify)",
   )
+  .option("--force", "Replace an existing proof file")
   .option("-f, --file2 <file>", "Original file (verify mode)")
   .action(async (action, filePath, opts) => {
     const { runTimestamp } = require("./commands/timestamp");
@@ -131,13 +136,13 @@ program
 // ── C2PA command ──
 program
   .command("c2pa")
-  .description("Sign, read, or verify C2PA provenance metadata")
-  .argument("<action>", "Action: sign, read, verify")
+  .description(
+    "Inspect C2PA-associated payload markers only; no signature or trust validation",
+  )
+  .argument("<action>", "Action: read (sign and verify are disabled)")
   .argument("<file>", "Path to the file")
-  .option("-o, --output <file>", "Output file path")
-  .option("--claim <text>", 'Claim (e.g. "Created by XYZ")')
-  .option("--title <text>", "Content title")
-  .option("--author <text>", "Author name")
+  .option("-o, --output <file>", "Payload inspection report path")
+  .option("--force", "Replace an existing report file")
   .action(async (action, filePath, opts) => {
     const { runC2pa } = require("./commands/c2pa");
     await runC2pa(action, filePath, opts);
@@ -156,6 +161,7 @@ program
     "-o, --output <file>",
     "Output file path (omit to print to screen for extract)",
   )
+  .option("--force", "Replace an existing output file")
   .option("-p, --password <pass>", "Password")
   .option(
     "-a, --algo <type>",
@@ -194,6 +200,7 @@ program
   .argument("<file>", "Path to audio file (WAV)")
   .option("-s, --secret <file>", "Secret file to embed (embed only)")
   .option("-o, --output <file>", "Output file path")
+  .option("--force", "Replace an existing output file")
   .option("-p, --password <pass>", "Password")
   .option(
     "-a, --algo <type>",
@@ -214,6 +221,7 @@ program
   .argument("<file>", "Image file to analyze")
   .option("-j, --json", "Output as JSON")
   .option("-o, --output <file>", "Save results to a file")
+  .option("--force", "Replace an existing output file")
   .action(async (filePath, opts) => {
     const { runForensic } = require("./commands/forensic");
     await runForensic(filePath, opts);
@@ -222,11 +230,14 @@ program
 // ── DID Identity command ──
 program
   .command("did")
-  .description("Generate DID keypair or sign a file fingerprint")
+  .description("Generate encrypted DID keypair or sign a file")
   .argument("<action>", "Action: generate, sign")
   .argument("[file]", "File to sign (sign mode)")
   .option("--algo <type>", "Key algorithm: Ed25519, P-256 (generate mode)")
+  .option("--identity <file>", "Encrypted identity file to use (sign mode)")
+  .option("--passphrase-stdin", "Read passphrase from stdin (one line for sign; two for generate)")
   .option("-o, --output <file>", "Output path")
+  .option("--force", "Replace an existing output file")
   .action(async (action, file, opts) => {
     const { runDid } = require("./commands/did");
     await runDid(action, file, opts);
@@ -240,6 +251,7 @@ program
   )
   .argument("<file>", "Image file to certify (or fingerprint JSON)")
   .option("-o, --output <file>", "Output file path")
+  .option("--force", "Replace an existing output file")
   .option("--format <type>", "Output format: pdf, docx, epub (default: pdf)")
   .option("--name <text>", "Owner name")
   .option("--email <text>", "Owner email")
@@ -273,6 +285,7 @@ program
   .option("-s, --secret <file>", "Secret message file (embed mode)")
   .option("-m, --message <text>", "Secret message text (embed mode)")
   .option("-o, --output <file>", "Output file path")
+  .option("--force", "Replace an existing output file")
   .option("-p, --password <pass>", "Password")
   .option(
     "-a, --algo <type>",
@@ -290,6 +303,7 @@ program
   .argument("<file>", "Input file path")
   .option("-f, --format <type>", "Target format (png, jpg, webp, mp3, etc.)")
   .option("-o, --output <file>", "Output file path")
+  .option("--force", "Replace an existing output file")
   .action(async (filePath, opts) => {
     const { runConverter } = require("./commands/converter");
     await runConverter(filePath, opts);
@@ -299,12 +313,13 @@ program
 program
   .command("upgrade")
   .description(
-    "Upgrade an incomplete .ots timestamp proof via calendar aggregator",
+    "Upgrade an existing OpenTimestamps proof using its embedded calendar attestations",
   )
   .argument("<file>", "Path to .ots proof file")
   .option("-o, --output <file>", "Output file path")
+  .option("--force", "Replace an existing output file")
   .action(async (filePath, opts) => {
-    const { upgradeOts, otsParse } = require("./commands/timestamp");
+    const { upgradeOts } = require("./commands/timestamp");
     const { readFileBytes } = require("./utils");
     try {
       const data = readFileBytes(filePath);
@@ -331,11 +346,24 @@ program
       // eslint-disable-next-line security/detect-non-literal-fs-filename
       fs.writeFileSync(outPath, Buffer.from(full));
       console.log(
-        `Upgraded .ots proof saved to: ${outPath} (${full.length} bytes)`,
+        (upgraded.changed ? "Upgraded" : "No new attestations found for") +
+          " .ots proof: " +
+          outPath +
+          " (" +
+          proofBytes.length +
+          " bytes)",
       );
+      if (upgraded.status === "bitcoin_block_header_attestation") {
+        console.log("Proof contains a Bitcoin block-header attestation; run timestamp verify to validate it.");
+      } else if (upgraded.status === "pending_calendar_attestation") {
+        console.log("Proof remains pending; it is not yet a verified blockchain timestamp.");
+      } else {
+        console.error("Proof has no supported timestamp attestation.");
+        process.exitCode = 2;
+      }
     } catch (error) {
-      console.error(`Upgrade failed: ${error.message}`);
-      process.exit(1);
+      console.error("Upgrade failed: " + error.message);
+      process.exitCode = 1;
     }
   });
 

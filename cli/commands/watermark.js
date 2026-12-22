@@ -8,9 +8,6 @@ const { createCanvas, loadImage, ImageData } = require("canvas");
 const {
   readFileBytes,
   getFileInfo,
-  fmtSize,
-  saveImageData,
-  loadImageData,
   validateFile,
   stripC2PA,
   resolveOutputPath,
@@ -662,7 +659,7 @@ async function doExtract(
       const bits = globalThis.wm1_extract(imgData);
       const data = extractPayload(bits, key);
       if (data) {
-        writeExtracted(data, outputFile, algoName);
+        writeExtracted(data, outputFile, algoName, opts);
       } else {
         console.log(
           "No watermark found. Try a different algorithm or password.",
@@ -673,7 +670,7 @@ async function doExtract(
       const bits = globalThis.extractFromDCT(ycbcr.Y, w, h, 100_000);
       const data = extractPayload(bits, key);
       if (data) {
-        writeExtracted(data, outputFile, algoName);
+        writeExtracted(data, outputFile, algoName, opts);
       } else {
         console.log(
           "No watermark found. Try a different algorithm or password.",
@@ -701,7 +698,7 @@ async function doExtract(
           : watermarkCore.blind_decoding(imgData, algoName, password);
       if (result && result !== "No readable message found") {
         const buf = Buffer.from(result, "utf-8");
-        writeExtracted(buf, outputFile, algoName);
+        writeExtracted(buf, outputFile, algoName, opts);
       } else {
         console.log("No watermark found with this algorithm.");
       }
@@ -726,7 +723,7 @@ async function doExtract(
       }
       const data = extractPayload(bits, key);
       if (data) {
-        writeExtracted(data, outputFile, algoName);
+        writeExtracted(data, outputFile, algoName, opts);
       } else {
         console.log(
           "No watermark found. Try a different algorithm or password.",
@@ -809,7 +806,7 @@ async function doExtract(
 
         const data = extractPayload(b, key);
         if (data) {
-          writeExtracted(data, outputFile, algoName);
+          writeExtracted(data, outputFile, algoName, opts);
         } else {
           console.log("Wrong password or no watermark.");
         }
@@ -819,13 +816,14 @@ async function doExtract(
 }
 
 /**
- *
- * @param data
- * @param outputFile
- * @param algoName
- * @param _algoName
+ * Persist or display data extracted from a watermark.
+ * @param {Buffer|Uint8Array} data - Extracted watermark payload.
+ * @param {string|undefined} outputFile - Optional destination path.
+ * @param {string} _algoName - Algorithm identifier retained for call compatibility.
+ * @param {{force?: boolean}} opts - Output overwrite options.
+ * @returns {void}
  */
-function writeExtracted(data, outputFile, _algoName) {
+function writeExtracted(data, outputFile, _algoName, opts) {
   if (outputFile) {
     const outputPath = resolveOutputPath(outputFile);
     // outputPath was validated by resolveOutputPath above.

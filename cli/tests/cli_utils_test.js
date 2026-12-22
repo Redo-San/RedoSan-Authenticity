@@ -123,6 +123,37 @@ describe("cli/utils — fmtSize", () => {
   });
 });
 
+// ── resolveOutputPath ──
+describe("cli/utils — resolveOutputPath", () => {
+  let tempDir;
+
+  before(() => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "redosan-output-path-"));
+  });
+
+  after(() => {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it("places the default filename inside an existing directory", async () => {
+    assert.equal(
+      await utils.resolveOutputPath(tempDir, "extracted.txt"),
+      path.join(tempDir, "extracted.txt"),
+    );
+  });
+
+  it("preserves an explicit file path that does not exist yet", async () => {
+    const outputPath = path.join(tempDir, "new-output.txt");
+    assert.equal(await utils.resolveOutputPath(outputPath, "ignored.txt"), outputPath);
+  });
+
+  it("preserves an existing file path instead of treating it as a directory", async () => {
+    const outputPath = path.join(tempDir, "existing.txt");
+    fs.writeFileSync(outputPath, "existing");
+    assert.equal(await utils.resolveOutputPath(outputPath, "ignored.txt"), outputPath);
+  });
+});
+
 // ── isDangerousExt ──
 describe("cli/utils — isDangerousExt", () => {
   it("returns true for blocked extensions", () => {
@@ -997,6 +1028,106 @@ describe("cli/utils — file I/O", () => {
   });
 });
 
+// ── Atomic output persistence ──
+describe("cli/utils — writeFileAtomic", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "redosan-atomic-"));
+
+  after(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("refuses to overwrite an existing destination by default", () => {
+    const outPath = path.join(tmpDir, "preserve.txt");
+    fs.writeFileSync(outPath, "original bytes");
+    assert.throws(
+      () => utils.writeFileAtomic(outPath, "replacement"),
+      { code: "EEXIST" },
+    );
+    assert.equal(fs.readFileSync(outPath, "utf8"), "original bytes");
+  });
+
+  it("atomically replaces an existing destination only with force", () => {
+    const outPath = path.join(tmpDir, "replace.txt");
+    fs.writeFileSync(outPath, "old");
+    assert.equal(
+      utils.writeFileAtomic(outPath, Buffer.from("new"), { force: true }),
+      outPath,
+    );
+    assert.equal(fs.readFileSync(outPath, "utf8"), "new");
+  });
+
+  it("preserves the original and cleans its temp file when writing fails", () => {
+    const outPath = path.join(tmpDir, "failure.txt");
+    fs.writeFileSync(outPath, "original");
+    const originalFsync = fs.fsyncSync;
+    try {
+      fs.fsyncSync = function () {
+        throw new Error("injected fsync failure");
+      };
+      assert.throws(
+        () => utils.writeFileAtomic(outPath, "partial replacement", { force: true }),
+        /injected fsync failure/,
+      );
+    } finally {
+      fs.fsyncSync = originalFsync;
+    }
+    assert.equal(fs.readFileSync(outPath, "utf8"), "original");
+    assert.deepEqual(
+      fs.readdirSync(tmpDir).filter((name) => name.endsWith(".tmp")),
+      [],
+    );
+  });
+});
+
+describe("cli/utils — commitFileAtomic", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "redosan-staged-"));
+
+  after(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("commits a staged file atomically without replacing an existing destination", () => {
+    const stageDir = fs.mkdtempSync(path.join(tmpDir, ".stage-"));
+    const staged = path.join(stageDir, "result.bin");
+    const output = path.join(tmpDir, "committed.bin");
+    fs.writeFileSync(staged, "complete bytes");
+    assert.equal(utils.commitFileAtomic(staged, output), output);
+    assert.equal(fs.readFileSync(output, "utf8"), "complete bytes");
+    assert.equal(fs.existsSync(staged), false);
+    fs.rmSync(stageDir, { recursive: true, force: true });
+  });
+
+  it("refuses a staged-file commit over an existing destination", () => {
+    const stageDir = fs.mkdtempSync(path.join(tmpDir, ".stage-"));
+    const staged = path.join(stageDir, "result.bin");
+    const output = path.join(tmpDir, "existing.bin");
+    fs.writeFileSync(staged, "new bytes");
+    fs.writeFileSync(output, "preserve bytes");
+    assert.throws(
+      () => utils.commitFileAtomic(staged, output),
+      { code: "EEXIST" },
+    );
+    assert.equal(fs.readFileSync(output, "utf8"), "preserve bytes");
+    fs.rmSync(stageDir, { recursive: true, force: true });
+  });
+
+  it("replaces a staged-file destination only when force is explicit", () => {
+    const stageDir = fs.mkdtempSync(path.join(tmpDir, ".stage-"));
+    const staged = path.join(stageDir, "result.bin");
+    const output = path.join(tmpDir, "force.bin");
+    fs.writeFileSync(staged, "new bytes");
+    fs.writeFileSync(output, "old bytes");
+    assert.equal(
+      utils.commitFileAtomic(staged, output, { force: true }),
+      output,
+    );
+    assert.equal(fs.readFileSync(output, "utf8"), "new bytes");
+    assert.equal(fs.existsSync(staged), false);
+    fs.rmSync(stageDir, { recursive: true, force: true });
+  });
+
+});
+
 // ── outputResult ──
 describe("cli/utils — outputResult", () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "redosan-test-"));
@@ -1025,6 +1156,18 @@ describe("cli/utils — outputResult", () => {
     const outPath = path.join(tmpDir, "result.txt");
     utils.outputResult("file content", { output: outPath });
     assert.equal(fs.readFileSync(outPath, "utf-8"), "file content");
+  });
+
+  it("refuses to overwrite output unless force is explicitly set", () => {
+    const outPath = path.join(tmpDir, "overwrite.txt");
+    utils.outputResult("first", { output: outPath });
+    assert.throws(
+      () => utils.outputResult("second", { output: outPath }),
+      { code: "EEXIST" },
+    );
+    assert.equal(fs.readFileSync(outPath, "utf8"), "first");
+    utils.outputResult("third", { output: outPath, force: true });
+    assert.equal(fs.readFileSync(outPath, "utf8"), "third");
   });
 
   it("saves JSON-serialized content when output is object", () => {

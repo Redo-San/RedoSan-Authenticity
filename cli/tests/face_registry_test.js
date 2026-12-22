@@ -126,6 +126,39 @@ InMemoryStore.prototype.add = async function (entry) {
   return copy.id;
 };
 
+InMemoryStore.prototype.addMany = async function (entries) {
+  let nextId = _nextId;
+  const staged = entries.map(function (entry) {
+    const id = entry.id === undefined ? nextId++ : entry.id;
+    return _storeEntry(entry, id);
+  });
+  _nextId = nextId;
+  this._entries = this._entries.concat(staged);
+};
+
+InMemoryStore.prototype.replaceAll = async function (entries) {
+  let nextId = _nextId;
+  const staged = entries.map(function (entry) {
+    const id = entry.id === undefined ? nextId++ : entry.id;
+    return _storeEntry(entry, id);
+  });
+  _nextId = nextId;
+  this._entries = staged;
+};
+
+InMemoryStore.prototype.replaceAllAndMeta = async function (entries, key, value) {
+  let nextId = _nextId;
+  const staged = entries.map(function (entry) {
+    const id = entry.id === undefined ? nextId++ : entry.id;
+    return _storeEntry(entry, id);
+  });
+  const meta = Object.assign({}, this._meta);
+  meta[key] = value;
+  _nextId = nextId;
+  this._entries = staged;
+  this._meta = meta;
+};
+
 InMemoryStore.prototype.get = async function (id) {
   const found = this._entries.find(function (e) {
     return e.id === id;
@@ -164,6 +197,7 @@ InMemoryStore.prototype.count = async function () {
 
 InMemoryStore.prototype.clear = async function () {
   this._entries = [];
+  this._meta = {};
 };
 
 InMemoryStore.prototype.putMeta = async function (key, value) {
@@ -174,6 +208,12 @@ InMemoryStore.prototype.getMeta = async function (key) {
   return Object.prototype.hasOwnProperty.call(this._meta, key)
     ? this._meta[key]
     : null;
+};
+
+InMemoryStore.prototype.getAllMeta = async function () {
+  return Object.keys(this._meta).map(function (key) {
+    return { key: key, value: this._meta[key] };
+  }, this);
 };
 
 InMemoryStore.prototype.removeMeta = async function (key) {
@@ -479,6 +519,19 @@ describe("FaceRegistry — clear", () => {
   it("should be idempotent", async () => {
     const { reg } = freshRegistry();
     await reg.clear();
+    assert.equal(await reg.getSize(), 0);
+  });
+
+  it("clears registry metadata and drops the session vault key", async () => {
+    const { reg } = freshRegistry();
+    await reg.addFace("Face", new Float32Array([1]));
+    reg.setVaultKey({});
+    await reg.setMeta("passkey", { credentialId: "cred" });
+    await reg.setMeta("other", "value");
+    await reg.clear();
+    assert.equal(reg.hasVaultKey(), false);
+    assert.equal(await reg.getMeta("passkey"), null);
+    assert.equal(await reg.getMeta("other"), null);
     assert.equal(await reg.getSize(), 0);
   });
 });
@@ -947,7 +1000,7 @@ describe("FaceRegistry — exportBackup/importBackup", () => {
     const reg = makeRegistry();
     await reg.open();
     await reg.addFace("alice", makeDescriptor([1, 2, 3]));
-    const backup = await reg.exportBackup(null);
+    const backup = await reg.exportBackup(null, { allowPlaintext: true });
     assert.equal(backup.type, "redoSan.faceRegistryBackup");
     assert.equal(backup.entries.length, 1);
     assert.equal(backup.entries[0].label, "alice");
@@ -982,6 +1035,8 @@ describe("FaceRegistry — exportBackup/importBackup", () => {
     await reg2.open();
     const n = await reg2.importBackup(backup, LOCK_PASS, "merge");
     assert.equal(n, 1);
+    assert.equal(await reg2.isLocked(), true);
+    assert.equal(await reg2.unlock(LOCK_PASS), 1);
     const faces = await reg2.getAllFaces();
     assert.equal(faces[0].label, "alice");
     assert.deepEqual(Array.from(faces[0].descriptor).slice(0, 3), [1, 2, 3]);
@@ -994,7 +1049,10 @@ describe("FaceRegistry — exportBackup/importBackup", () => {
     await reg.open();
     await reg.addFace("alice", makeDescriptor([1, 2, 3]));
     await reg.lock(LOCK_PASS);
-    await assert.rejects(reg.exportBackup(null), /requires a passphrase/);
+    await assert.rejects(
+      reg.exportBackup(null, { allowPlaintext: true }),
+      /requires a passphrase/,
+    );
 
     const backup = await reg.exportBackup(LOCK_PASS);
     const reg2 = makeRegistry();
@@ -1130,6 +1188,26 @@ describe("FaceRegistry — retention purge", () => {
     );
   });
 
+  it("commits replacement and passkey metadata in one IndexedDB transaction", async () => {
+    const store = new IDBStore("AtomicFaceDB_" + Date.now());
+    await store.open();
+    await store.add({ label: "Old" });
+    await store.replaceAllAndMeta([{ label: "New" }], "passkey", { credentialId: "new" });
+    assert.deepEqual(
+      (await store.getAll()).map(function (entry) { return entry.label; }),
+      ["New"],
+    );
+    assert.equal((await store.getMeta("passkey")).credentialId, "new");
+    await assert.rejects(
+      store.replaceAll([{ id: 99, label: "Duplicate A" }, { id: 99, label: "Duplicate B" }]),
+    );
+    assert.deepEqual(
+      (await store.getAll()).map(function (entry) { return entry.label; }),
+      ["New"],
+      "an aborted transaction preserves the prior committed rows",
+    );
+  });
+
   it("surfaces storage errors from _idb (request.onerror)", async () => {
     const store = new IDBStore("ErrDB_" + Date.now());
     await store.open();
@@ -1210,14 +1288,42 @@ describe("FaceRegistry — PRF seal/unseal", () => {
     reg.setVaultKey(key);
   });
 
-  it("falls back to plaintext fields when FaceWebauthn is missing", async () => {
+  it("fails closed when a vault key exists but FaceWebauthn is missing", async () => {
     globalThis.FaceWebauthn = undefined;
     try {
-      const sealed = await reg._sealFace({ label: "A", descriptor: [1] });
-      assert.equal(sealed.encrypted, undefined);
+      await assert.rejects(
+        reg._sealFace({ label: "A", descriptor: [1] }),
+        /FaceWebauthn encryption is required/,
+      );
     } finally {
       globalThis.FaceWebauthn = REAL_WA;
     }
+  });
+
+  it("keeps all rows unchanged when a later PRF seal fails", async () => {
+    const store = new InMemoryStore();
+    const reg = new FaceRegistry({ store: store });
+    await reg.open();
+    await reg.addFace("First", new Float32Array([1]));
+    await reg.addFace("Second", new Float32Array([2]));
+    reg.setVaultKey({ test: true });
+    const original = globalThis.FaceWebauthn;
+    let calls = 0;
+    globalThis.FaceWebauthn = {
+      encryptJSON: async function (_key, payload) {
+        calls++;
+        if (calls === 2) throw new Error("injected encryption failure");
+        return { iv: "aXY=", ct: JSON.stringify(payload) };
+      },
+    };
+    try {
+      await assert.rejects(reg.sealAllPlaintext(), /injected encryption failure/);
+    } finally {
+      globalThis.FaceWebauthn = original;
+    }
+    const rows = await store.getAll();
+    assert.equal(rows.length, 2);
+    assert.equal(rows.every(function (row) { return !row.encrypted; }), true);
   });
 
   it("seals with a vault key and preserves the id", async () => {
@@ -1245,6 +1351,41 @@ describe("FaceRegistry — PRF seal/unseal", () => {
     assert.equal(face.label, "RoundTrip");
     assert.deepEqual(Array.from(face.descriptor), [0.5, -0.25]);
     assert.deepEqual(face.metadata, { tag: 1 });
+  });
+
+  it("activates a PRF key and stores templates plus passkey atomically", async () => {
+    const reg = new FaceRegistry({ store: new InMemoryStore() });
+    await reg.open();
+    await reg.addFace("Atomic", new Float32Array([0.25, 0.5]));
+    const key = await REAL_WA.deriveVaultKey(new Uint8Array(32).fill(17));
+    const passkey = { prf: true, credentialId: "cred-atomic" };
+    assert.equal(await reg.activateVaultKey(key, passkey), 1);
+    assert.equal(await reg.verifyVaultProtection(), true);
+    assert.equal((await reg.getMeta("passkey")).credentialId, "cred-atomic");
+    const stored = await reg._store.getAll();
+    assert.equal(stored.length, 1);
+    assert.equal(stored[0].encrypted.kdf.name, "PRF");
+  });
+
+  it("refuses a different PRF key before modifying existing protected rows", async () => {
+    const oldKey = await REAL_WA.deriveVaultKey(new Uint8Array(32).fill(1));
+    const newKey = await REAL_WA.deriveVaultKey(new Uint8Array(32).fill(2));
+    const reg = new FaceRegistry({ store: new InMemoryStore() });
+    await reg.open();
+    const env = await prfEnvelope(oldKey, { label: "Old", descriptor: [1] });
+    await reg._store.add({
+      label: "Old",
+      created: new Date(),
+      updated: new Date(),
+      encrypted: env,
+    });
+    await reg.setMeta("passkey", { prf: true, credentialId: "old" });
+    await assert.rejects(
+      reg.activateVaultKey(newKey, { prf: true, credentialId: "new" }),
+    );
+    assert.equal((await reg.getMeta("passkey")).credentialId, "old");
+    assert.equal((await reg._store.getAll())[0].encrypted.cipher, env.cipher);
+    assert.equal(reg.hasVaultKey(), false);
   });
 
   it("returns locked entries without the vault key", async () => {
@@ -1444,6 +1585,15 @@ describe("FaceRegistry — lock/unlock (PBKDF2)", () => {
 });
 
 describe("FaceRegistry — exportBackup", () => {
+  it("requires explicit consent before plaintext backup export", async () => {
+    const reg = new FaceRegistry({ store: new InMemoryStore() });
+    await reg.open();
+    await reg.addFace("Private", makeDescriptor([1, 2]));
+    await assert.rejects(reg.exportBackup(), /explicit confirmation/);
+    const backup = await reg.exportBackup(null, { allowPlaintext: true });
+    assert.equal(backup.entries[0].label, "Private");
+  });
+
   it("exports plaintext rows as-is when no passphrase is given", async () => {
     const reg = new FaceRegistry({ store: new InMemoryStore() });
     await reg.open();
@@ -1456,7 +1606,7 @@ describe("FaceRegistry — exportBackup", () => {
       created: new Date(),
       updated: new Date(),
     });
-    const backup = await reg.exportBackup();
+    const backup = await reg.exportBackup(null, { allowPlaintext: true });
     assert.equal(backup.type, "redoSan.faceRegistryBackup");
     assert.equal(backup.entries.length, 1);
     assert.equal(backup.entries[0].encrypted, undefined);
@@ -1500,7 +1650,7 @@ describe("FaceRegistry — exportBackup", () => {
         },
       ];
     };
-    const backup = await reg.exportBackup();
+    const backup = await reg.exportBackup(null, { allowPlaintext: true });
     assert.deepEqual(backup.entries[0].descriptor, [9, 8]);
     assert.deepEqual(backup.entries[1].descriptor, []);
     assert.deepEqual(backup.entries[2].descriptor, [7, 6]);
@@ -1547,6 +1697,8 @@ describe("FaceRegistry — exportBackup", () => {
     );
     const target = new FaceRegistry({ store: new InMemoryStore() });
     assert.equal(await target.importBackup(backup, "pw"), 1);
+    assert.equal(await target.isLocked(), true);
+    assert.equal(await target.unlock("pw"), 1);
     const all = await target.getAllFaces();
     assert.equal(all[0].label, "Locked");
   });
@@ -1596,6 +1748,77 @@ describe("FaceRegistry — exportBackup", () => {
     await assert.rejects(reg.exportBackup("pw"), /Unsupported encryption/);
   });
 
+  it("rejects malformed and oversized backup payloads before mutation", async () => {
+    const reg = new FaceRegistry({ store: new InMemoryStore() });
+    await reg.open();
+    await reg.addFace("Keep", new Float32Array([9]));
+    await assert.rejects(
+      reg.importBackup(
+        { type: "redoSan.faceRegistryBackup", version: 1, entries: [{ label: "NaN", descriptor: [NaN] }] },
+        null,
+        "replace",
+      ),
+      /non-finite|out-of-range/,
+    );
+    await assert.rejects(
+      reg.importBackup(
+        { type: "redoSan.faceRegistryBackup", version: 1, entries: [{ label: "Huge", descriptor: new Array(4097).fill(0) }] },
+        null,
+        "replace",
+      ),
+      /dimension limit/,
+    );
+    await assert.rejects(
+      reg.importBackup(
+        { type: "redoSan.faceRegistryBackup", version: 1, entries: [] },
+        null,
+        "replace-all",
+      ),
+      /Unsupported backup import mode/,
+    );
+    assert.equal((await reg.getAllFaces())[0].label, "Keep");
+  });
+
+  it("preserves existing rows when a later replacement entry fails decryption", async () => {
+    const reg = new FaceRegistry({ store: new InMemoryStore() });
+    await reg.open();
+    await reg.addFace("Original", new Float32Array([7]));
+    const env = await pbkdf2Envelope("right", { label: "Second", descriptor: [2] });
+    const backup = {
+      type: "redoSan.faceRegistryBackup",
+      version: 1,
+      entries: [
+        { label: "First", descriptor: [1] },
+        { encrypted: env },
+      ],
+    };
+    await assert.rejects(reg.importBackup(backup, "wrong", "replace"));
+    const faces = await reg.getAllFaces();
+    assert.equal(faces.length, 1);
+    assert.equal(faces[0].label, "Original");
+  });
+
+  it("imports legacy PBKDF2 envelopes without KDF metadata and keeps them encrypted", async () => {
+    const reg = new FaceRegistry({ store: new InMemoryStore() });
+    await reg.open();
+    const env = await pbkdf2Envelope("pw", { label: "Legacy", descriptor: [4] });
+    delete env.kdf;
+    assert.equal(
+      await reg.importBackup(
+        {
+          type: "redoSan.faceRegistryBackup",
+          version: 1,
+          entries: [{ encrypted: env }],
+        },
+        "pw",
+      ),
+      1,
+    );
+    assert.equal(await reg.isLocked(), true);
+    assert.equal(await reg.unlock("pw"), 1);
+    assert.equal((await reg.getAllFaces())[0].label, "Legacy");
+  });
+
   it("refuses exporting locked PBKDF2 rows without a passphrase", async () => {
     const reg = new FaceRegistry({ store: new InMemoryStore() });
     await reg.open();
@@ -1607,7 +1830,10 @@ describe("FaceRegistry — exportBackup", () => {
       updated: new Date(),
       encrypted: env,
     });
-    await assert.rejects(reg.exportBackup(), /requires a passphrase/);
+    await assert.rejects(
+      reg.exportBackup(null, { allowPlaintext: true }),
+      /requires a passphrase/,
+    );
   });
 
   it("exports PRF rows decrypted with a vault key, or as ciphertext without one", async () => {
@@ -1638,7 +1864,7 @@ describe("FaceRegistry — exportBackup", () => {
       updated: new Date(),
       encrypted: bareEnv,
     });
-    const openBackup = await unlockedReg.exportBackup();
+    const openBackup = await unlockedReg.exportBackup(null, { allowPlaintext: true });
     assert.equal(openBackup.entries[0].encrypted, undefined);
     assert.deepEqual(openBackup.entries[0].descriptor, [1]);
     assert.equal(openBackup.entries[0].embeddingVersion, "v9");
@@ -1658,7 +1884,7 @@ describe("FaceRegistry — exportBackup", () => {
       updated: new Date(),
       encrypted: fullEnv,
     });
-    const cipherBackup = await lockedReg.exportBackup();
+    const cipherBackup = await lockedReg.exportBackup(null, { allowPlaintext: true });
     assert.equal(cipherBackup.entries[0].encrypted.kdf.name, "PRF");
   });
 });
@@ -1788,6 +2014,8 @@ describe("FaceRegistry — importBackup", () => {
       "pw",
     );
     assert.equal(n, 2);
+    assert.equal(await reg.isLocked(), true);
+    assert.equal(await reg.unlock("pw"), 2);
     const faces = await reg.getAllFaces();
     assert.equal(faces[0].label, "Imported");
     assert.deepEqual(Array.from(faces[0].descriptor), [8]);

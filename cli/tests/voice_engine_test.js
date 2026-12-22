@@ -20,6 +20,11 @@ vm.runInThisContext(modSrc, {
 });
 
 const VoiceEngine = globalThis.VoiceEngine;
+if (!globalThis.crypto) globalThis.crypto = require("node:crypto").webcrypto;
+const RealVoiceTemplateProtection = require("../../Voice_Biometric/voice_template_protection.js");
+// Keep the real module available to integration tests without changing the
+// global fallback used by unrelated VoiceEngine constructor tests.
+delete globalThis.VoiceTemplateProtection;
 
 const SAMPLE_RATE = 16000;
 
@@ -532,6 +537,7 @@ describe("VoiceEngine — register (enrollment pipeline)", () => {
     const e = new VoiceEngine({
       vad: fakeVAD(0.95),
       embedder: fakeEmbedder(0.5),
+      templateSecretProvider: async () => "test-secret",
       templateProtection,
       standards,
       registry,
@@ -563,6 +569,7 @@ describe("VoiceEngine — register (enrollment pipeline)", () => {
     const e = new VoiceEngine({
       vad: fakeVAD(0.05), // silence → quality FAIL
       embedder: fakeEmbedder(0.5),
+      templateSecretProvider: async () => "test-secret",
       templateProtection: {
         generate: () => ({
           code: new Uint8Array(1),
@@ -590,6 +597,7 @@ describe("VoiceEngine — register (enrollment pipeline)", () => {
     const e = new VoiceEngine({
       vad: fakeVAD(0.95),
       embedder: fakeEmbedder(0.5),
+      templateSecretProvider: async () => "test-secret",
       templateProtection: {
         generate: () => ({
           code: new Uint8Array([9]),
@@ -622,6 +630,7 @@ describe("VoiceEngine — verifyAgainstRegistry (protected-code path)", () => {
       vad: fakeVAD(0.95),
       antispoof: fakeAntiSpoof("BONAFIDE"),
       embedder: fakeEmbedder(0.5),
+      templateSecretProvider: async () => "test-secret",
       templateProtection: {
         generate: () => ({
           code: new Uint8Array([7]),
@@ -1100,6 +1109,7 @@ describe("VoiceEngine — register() error paths", () => {
     const e = new VoiceEngine({
       vad: fakeVAD(0.95),
       embedder: fakeEmbedder(0.5),
+      templateSecretProvider: async () => "test-secret",
       templateProtection: {
         generate: () => ({
           code: new Uint8Array([1]),
@@ -1172,6 +1182,7 @@ describe("VoiceEngine — verifyAgainstRegistry() error paths", () => {
       vad: fakeVAD(0.95),
       antispoof: fakeAntiSpoof("SPOOF"),
       embedder: fakeEmbedder(0.5),
+      templateSecretProvider: async () => "test-secret",
       templateProtection: {
         generate: () => ({
           code: new Uint8Array([7]),
@@ -1199,6 +1210,7 @@ describe("VoiceEngine — verifyAgainstRegistry() error paths", () => {
       vad: fakeVAD(0.95),
       antispoof: fakeAntiSpoof("BONAFIDE"),
       embedder: fakeEmbedder(0.5),
+      templateSecretProvider: async () => "test-secret",
       templateProtection: null,
       registry: { authenticate: async () => ({ ok: true }) },
       minSpeechSeconds: 2,
@@ -1216,6 +1228,7 @@ describe("VoiceEngine — verifyAgainstRegistry() error paths", () => {
       vad: fakeVAD(0.95),
       antispoof: fakeAntiSpoof("BONAFIDE"),
       embedder: fakeEmbedder(0.5),
+      templateSecretProvider: async () => "test-secret",
       templateProtection: { notGenerate: true },
       registry: { authenticate: async () => ({ ok: true }) },
       minSpeechSeconds: 2,
@@ -1233,6 +1246,7 @@ describe("VoiceEngine — verifyAgainstRegistry() error paths", () => {
       vad: fakeVAD(0.95),
       antispoof: fakeAntiSpoof("BONAFIDE"),
       embedder: fakeEmbedder(0.5),
+      templateSecretProvider: async () => "test-secret",
       templateProtection: {
         generate: () => ({
           code: new Uint8Array([7]),
@@ -1257,6 +1271,7 @@ describe("VoiceEngine — verifyAgainstRegistry() error paths", () => {
       vad: fakeVAD(0.95),
       antispoof: fakeAntiSpoof("BONAFIDE"),
       embedder: fakeEmbedder(0.5),
+      templateSecretProvider: async () => "test-secret",
       templateProtection: {
         generate: () => ({
           code: new Uint8Array([7]),
@@ -1281,6 +1296,7 @@ describe("VoiceEngine — verifyAgainstRegistry() error paths", () => {
       vad: fakeVAD(0.95),
       antispoof: fakeAntiSpoof("BONAFIDE"),
       embedder: fakeEmbedder(0.5),
+      templateSecretProvider: async () => "test-secret",
       templateProtection: {
         generate: () => ({
           code: new Uint8Array([7]),
@@ -1312,6 +1328,7 @@ describe("VoiceEngine — verifyAgainstRegistry() error paths", () => {
       vad: fakeVAD(0.95),
       antispoof: fakeAntiSpoof("BONAFIDE"),
       embedder: fakeEmbedder(0.5),
+      templateSecretProvider: async () => "test-secret",
       templateProtection: {
         generate: () => ({
           code: new Uint8Array([7]),
@@ -1339,6 +1356,7 @@ describe("VoiceEngine — verifyAgainstRegistry() error paths", () => {
       vad: fakeVAD(0.95),
       antispoof: fakeAntiSpoof("BONAFIDE"),
       embedder: fakeEmbedder(0.5),
+      templateSecretProvider: async () => "test-secret",
       templateProtection: {
         generate: () => ({
           code: new Uint8Array([7]),
@@ -1426,6 +1444,7 @@ describe("VoiceEngine — verifyAgainstRegistry with INCONCLUSIVE from registry"
       vad: fakeVAD(0.95),
       antispoof: fakeAntiSpoof("BONAFIDE"),
       embedder: fakeEmbedder(0.5),
+      templateSecretProvider: async () => "test-secret",
       templateProtection: {
         generate: () => ({
           code: new Uint8Array([7]),
@@ -1490,5 +1509,113 @@ describe("VoiceEngine — verify() with NaN score from matcher", () => {
     });
     assert.equal(report.verdict, "INCONCLUSIVE");
     assert.ok(Number.isNaN(report.score));
+  });
+});
+
+
+describe("VoiceEngine — real asynchronous template-protection integration", () => {
+  it(
+    "awaits real template generation and uses a stable provider secret on registration",
+    async () => {
+      const contexts = [];
+      let storedTemplate;
+      const secret = "voice-template-secret-for-integration-test";
+      const registry = {
+        add: async (label, template) => {
+          storedTemplate = { label, template };
+          return 42;
+        },
+      };
+      const engine = new VoiceEngine({
+        vad: fakeVAD(0.95),
+        antispoof: fakeAntiSpoof("BONAFIDE"),
+        embedder: fakeEmbedder(0.5),
+        templateProtection: RealVoiceTemplateProtection,
+        templateSecretProvider: async (context) => {
+          contexts.push(context);
+          return secret;
+        },
+        registry,
+        minSpeechSeconds: 2,
+        minSpeechRatio: 0.5,
+      });
+      await engine.load();
+      const report = await engine.register({
+        pcm: pcmFor(4),
+        label: "speaker-a",
+      });
+      assert.equal(report.registryId, 42);
+      assert.equal(report.template.bits, 128);
+      assert.ok(report.template.code instanceof Uint8Array);
+      assert.equal(storedTemplate.label, "speaker-a");
+      assert.deepEqual(contexts, [{ operation: "register", label: "speaker-a" }]);
+      assert.equal(
+        report.template.keyFingerprint,
+        await RealVoiceTemplateProtection.keyFingerprint(
+          secret,
+          "redosan-voice-biohash-v1",
+        ),
+      );
+      assert.equal("secret" in report, false);
+    },
+  );
+
+  it("awaits real template generation before registry authentication", async () => {
+    const contexts = [];
+    let authenticatedCode;
+    const secret = "voice-template-secret-for-integration-test";
+    const registry = {
+      authenticate: async (code, label) => {
+        authenticatedCode = code;
+        assert.equal(label, "speaker-a");
+        return { ok: true, similarity: 0.99 };
+      },
+    };
+    const engine = new VoiceEngine({
+      vad: fakeVAD(0.95),
+      antispoof: fakeAntiSpoof("BONAFIDE"),
+      embedder: fakeEmbedder(0.5),
+      templateProtection: RealVoiceTemplateProtection,
+      templateSecretProvider: async (context) => {
+        contexts.push(context);
+        return secret;
+      },
+      registry,
+      minSpeechSeconds: 2,
+      minSpeechRatio: 0.5,
+    });
+    await engine.load();
+    const report = await engine.verifyAgainstRegistry({
+      pcm: pcmFor(4),
+      label: "speaker-a",
+    });
+    assert.equal(report.verdict, "MATCH");
+    assert.ok(authenticatedCode instanceof Uint8Array);
+    assert.deepEqual(contexts, [{ operation: "verify", label: "speaker-a" }]);
+  });
+
+  it("fails closed when no persistent template-secret provider is configured", async () => {
+    let stored = false;
+    const engine = new VoiceEngine({
+      vad: fakeVAD(0.95),
+      antispoof: fakeAntiSpoof("BONAFIDE"),
+      embedder: fakeEmbedder(0.5),
+      templateProtection: RealVoiceTemplateProtection,
+      registry: {
+        add: async () => {
+          stored = true;
+          return 1;
+        },
+      },
+      minSpeechSeconds: 2,
+      minSpeechRatio: 0.5,
+    });
+    await engine.load();
+    await assert.rejects(
+      engine.register({ pcm: pcmFor(4), label: "speaker-a" }),
+      /templateSecretProvider is required/,
+    );
+    assert.equal(stored, false);
+    assert.equal(engine.getState(), VoiceEngine.STATES.ERROR);
   });
 });

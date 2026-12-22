@@ -178,19 +178,33 @@ describe("FaceWebauthn — randomChallenge", () => {
     assert.match(FaceWebauthn.randomChallenge(), /^[A-Za-z0-9_-]{43}$/);
   });
 
-  it("should fall back to Math.random when WebCrypto is unavailable", () => {
+  it("fails closed when WebCrypto randomness is unavailable", () => {
     const saved = globalThis.crypto;
     Object.defineProperty(globalThis, "crypto", {
       value: undefined,
       configurable: true,
     });
     try {
-      const c = FaceWebauthn.randomChallenge(16);
-      assert.match(c, /^[A-Za-z0-9_-]+$/);
-      assert.notEqual(
-        FaceWebauthn.randomChallenge(16),
-        FaceWebauthn.randomChallenge(16),
+      assert.throws(
+        () => FaceWebauthn.randomChallenge(16),
+        /crypto\.getRandomValues.*required/i,
       );
+    } finally {
+      Object.defineProperty(globalThis, "crypto", {
+        value: saved,
+        configurable: true,
+      });
+    }
+  });
+
+  it("propagates getRandomValues failures", () => {
+    const saved = globalThis.crypto;
+    Object.defineProperty(globalThis, "crypto", {
+      value: { getRandomValues: () => { throw new Error("rng failure"); } },
+      configurable: true,
+    });
+    try {
+      assert.throws(() => FaceWebauthn.randomChallenge(16), /rng failure/);
     } finally {
       Object.defineProperty(globalThis, "crypto", {
         value: saved,

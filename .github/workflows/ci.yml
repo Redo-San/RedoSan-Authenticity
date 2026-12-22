@@ -37,7 +37,7 @@ jobs:
       - name: npm audit (production deps)
         run: npm run audit:prod
       - name: Run unit tests
-        run: npm run test:core && npm run test:pixel && npm run test:advwm && npm run test:c2pa && npm run test:c2pa-adv && npm run test:audio && npm run test:docw && npm run test:docw-ui && npm run test:conv && npm run test:ts && npm run test:meta && npm run test:cert && npm run test:txtxt && npm run test:cli
+        run: npm run test:core && npm run test:pixel && npm run test:advwm && npm run test:c2pa && npm run test:c2pa-adv && npm run test:audio && npm run test:docw && npm run test:docw-ui && npm run test:conv && npm run test:ts && npm run test:meta && npm run test:cert && npm run test:txtxt && npm run test:cli && npm run test:voice
       # Coverage is identical across Node versions and the c8 run doubles the
       # job's memory; running it on 24 only avoids the Node 26 runner OOM.
       - name: Run coverage gate
@@ -83,3 +83,30 @@ jobs:
       - name: npm audit
         run: npm audit
         continue-on-error: true
+
+  ots-python-interop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Use Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Create OpenTimestamps interoperability fixtures
+        run: node cli/tests/ots_interop_fixture.js "$RUNNER_TEMP/ots-interop"
+      - name: Create Python virtual environment
+        run: python3 -m venv "$RUNNER_TEMP/ots-venv"
+      - name: Install official OpenTimestamps Python 0.5.0
+        run: >-
+          "$RUNNER_TEMP/ots-venv/bin/python" -m pip install
+          --disable-pip-version-check --no-cache-dir "opentimestamps==0.5.0"
+      - name: Verify JavaScript proofs with the official Python client library
+        run: >-
+          "$RUNNER_TEMP/ots-venv/bin/python"
+          cli/tests/ots_python_interop_test.py "$RUNNER_TEMP/ots-interop"

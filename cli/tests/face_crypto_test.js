@@ -117,6 +117,42 @@ describe("FaceCrypto — deriveKey + encryptWithKey/decryptWithKey", () => {
     assert.deepEqual(plain, { label: "x" });
   });
 
+  it("rejects PBKDF2 iteration counts outside the supported range", async () => {
+    await assert.rejects(
+      FaceCrypto.deriveKey(PASS, FaceCrypto.generateSalt(16), 9999),
+      /iteration count/,
+    );
+    await assert.rejects(
+      FaceCrypto.deriveKey(
+        PASS,
+        FaceCrypto.generateSalt(16),
+        FaceCrypto.MAX_KDF_ITERATIONS + 1,
+      ),
+      /iteration count/,
+    );
+  });
+
+  it("rejects invalid salt lengths before PBKDF2 work", async () => {
+    await assert.rejects(
+      FaceCrypto.deriveKey(PASS, new Uint8Array(8), ITERS),
+      /salt length/,
+    );
+    await assert.rejects(
+      FaceCrypto.deriveKey(PASS, new Uint8Array(65), ITERS),
+      /salt length/,
+    );
+  });
+
+  it("rejects malformed envelope metadata before decryption", async () => {
+    const env = await FaceCrypto.encryptJSON(PASS, { value: 1 }, ITERS);
+    const invalid = JSON.parse(JSON.stringify(env));
+    invalid.kdf.iterations = FaceCrypto.MAX_KDF_ITERATIONS + 1;
+    await assert.rejects(FaceCrypto.decryptJSON(PASS, invalid), /iteration count/);
+    const badIv = JSON.parse(JSON.stringify(env));
+    badIv.iv = "AA==";
+    await assert.rejects(FaceCrypto.decryptJSON(PASS, badIv), /outside supported limits/);
+  });
+
   it("should derive distinct keys from distinct salts", async () => {
     const k1 = await FaceCrypto.deriveKey(
       PASS,
@@ -208,11 +244,22 @@ describe("FaceCrypto — fallback paths", () => {
     assert.ok(enc.cipher);
   });
 
-  it("generateSalt uses Math.random fallback without WebCrypto", () => {
+  it("generateSalt fails closed without WebCrypto randomness", () => {
     setCrypto(undefined);
     try {
-      const s = FaceCrypto.generateSalt(8);
-      assert.equal(s.length, 8);
+      assert.throws(
+        () => FaceCrypto.generateSalt(8),
+        /crypto\.getRandomValues.*required/i,
+      );
+    } finally {
+      setCrypto(realCrypto);
+    }
+  });
+
+  it("generateSalt propagates getRandomValues failures", () => {
+    setCrypto({ getRandomValues: () => { throw new Error("rng failure"); } });
+    try {
+      assert.throws(() => FaceCrypto.generateSalt(8), /rng failure/);
     } finally {
       setCrypto(realCrypto);
     }

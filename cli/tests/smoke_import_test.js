@@ -7,10 +7,11 @@ const path = require("path");
 
 const CLI = path.join(__dirname, "..", "index.js");
 
-function run(args, cwd) {
+function run(args, cwd, input) {
   return spawnSync(process.execPath, [CLI, ...args], {
     cwd: cwd || path.resolve(__dirname, ".."),
     encoding: "utf8",
+    input,
     timeout: 60000,
   });
 }
@@ -26,7 +27,12 @@ describe("CLI smoke (real binary)", () => {
   it("did generate exits 0 and prints the DID", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "redosan-smoke-"));
     try {
-      const r = run(["did", "generate", "--algo", "Ed25519"], tmp);
+      const passphrase = "correct horse battery staple";
+      const r = run(
+        ["did", "generate", "--algo", "Ed25519", "--passphrase-stdin"],
+        tmp,
+        passphrase + "\n" + passphrase + "\n",
+      );
       assert.equal(r.status, 0, r.stderr || "process failed");
       assert.match(r.stdout, /DID generated: did:key:/);
     } finally {

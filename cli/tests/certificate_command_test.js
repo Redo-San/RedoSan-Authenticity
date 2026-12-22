@@ -60,6 +60,14 @@ function loadCmd(mocks) {
     require: (mod) => {
       // Provide mocked modules
       if (mod === "node:fs" || mod === "fs") return mockFS;
+      if (mod === "../utils") {
+        return {
+          writeFileAtomic: (filePath, data) => {
+            mockFS.writeFileSync(filePath, data);
+            return filePath;
+          },
+        };
+      }
       if (mod === "node:path" || mod === "path") return path;
       if (mod === "node:crypto" || mod === "crypto") {
         // Use real crypto for hashing

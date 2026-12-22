@@ -222,13 +222,13 @@ const COMMITTED_VENDOR = [
     committed: true,
   },
   {
-    // In-repo build since 85a24fd (2026-05-29); no public byte-identical CDN
-    // artifact found (npm ships src only). `url` = upstream project for
-    // reference; re-pin only if an official bundle ever appears.
+    // In-repo OpenTimestamps JS bundle with a fetch-based request-promise
+    // compatibility transport. This removes the obsolete external `request`
+    // dependency while preserving bounded response sizes and request timeouts.
     dest: "vendor/opentimestamps.min.js",
     url: "https://github.com/opentimestamps/opentimestamps-js",
-    sha256: "f6181ae00cce58773f8710894c99d0656058f6a1e08c57360b263cd46c54fbf2",
-    size: 1_599_354,
+    sha256: "e27373ec43fcca4332820e3d5385b576f72cfe315d3227f0920fd937c89ec43a",
+    size: 1_599_974,
     committed: true,
   },
 ];

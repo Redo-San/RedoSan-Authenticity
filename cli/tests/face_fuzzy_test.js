@@ -159,7 +159,7 @@ describe("FaceFuzzy — edge branches", () => {
     assert.equal(enc.key.length, 64);
   });
 
-  it("falls back to Math.random when WebCrypto is unavailable", () => {
+  it("fails closed when WebCrypto randomness is unavailable", () => {
     const saved = globalThis.crypto;
     Object.defineProperty(globalThis, "crypto", {
       value: undefined,
@@ -167,8 +167,27 @@ describe("FaceFuzzy — edge branches", () => {
     });
     try {
       const bits = FaceFuzzy.quantize(makeDescriptor(256, "ramp"));
-      const enc = FaceFuzzy.encode(bits, { rep: 15 });
-      assert.equal(enc.key.length, 64);
+      assert.throws(
+        () => FaceFuzzy.encode(bits, { rep: 15 }),
+        /crypto\.getRandomValues.*required/i,
+      );
+    } finally {
+      Object.defineProperty(globalThis, "crypto", {
+        value: saved,
+        configurable: true,
+      });
+    }
+  });
+
+  it("propagates getRandomValues failures", () => {
+    const saved = globalThis.crypto;
+    Object.defineProperty(globalThis, "crypto", {
+      value: { getRandomValues: () => { throw new Error("rng failure"); } },
+      configurable: true,
+    });
+    try {
+      const bits = FaceFuzzy.quantize(makeDescriptor(256, "ramp"));
+      assert.throws(() => FaceFuzzy.encode(bits, { rep: 15 }), /rng failure/);
     } finally {
       Object.defineProperty(globalThis, "crypto", {
         value: saved,

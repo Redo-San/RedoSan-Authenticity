@@ -27,6 +27,9 @@
 
 var FaceCrypto = {
   KDF_ITERATIONS: 310000,
+  MIN_KDF_ITERATIONS: 10000,
+  MAX_KDF_ITERATIONS: 1000000,
+  MAX_CIPHER_BYTES: 2 * 1024 * 1024,
   VERSION: 1,
 };
 
@@ -87,11 +90,15 @@ FaceCrypto.generateSalt = function (n) {
   var bytes;
   n = n || 16;
   bytes = new Uint8Array(n);
-  if (typeof crypto !== "undefined" && crypto.getRandomValues) {
-    crypto.getRandomValues(bytes);
-  } else {
-    for (var i = 0; i < n; i++) bytes[i] = (Math.random() * 256) | 0;
+  if (
+    typeof crypto === "undefined" ||
+    typeof crypto.getRandomValues !== "function"
+  ) {
+    throw new Error(
+      "Cryptographically secure randomness (crypto.getRandomValues) is required",
+    );
   }
+  crypto.getRandomValues(bytes);
   return bytes;
 };
 
@@ -108,6 +115,20 @@ FaceCrypto.deriveKey = async function (passphrase, salt, iterations) {
     throw new Error("WebCrypto (crypto.subtle) is not available");
   }
   if (iterations === undefined) iterations = FaceCrypto.KDF_ITERATIONS;
+  if (
+    !Number.isSafeInteger(iterations) ||
+    iterations < FaceCrypto.MIN_KDF_ITERATIONS ||
+    iterations > FaceCrypto.MAX_KDF_ITERATIONS
+  ) {
+    throw new RangeError("PBKDF2 iteration count is outside supported limits");
+  }
+  if (
+    !(salt instanceof Uint8Array) ||
+    salt.length < 16 ||
+    salt.length > 64
+  ) {
+    throw new RangeError("PBKDF2 salt length is outside supported limits");
+  }
   material = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(String(passphrase)),
@@ -137,8 +158,15 @@ FaceCrypto.deriveKey = async function (passphrase, salt, iterations) {
  * @returns {Promise<{iv:string, cipher:string}>}
  */
 FaceCrypto.encryptWithKey = async function (key, iv, obj) {
-  var data, cipher;
-  data = new TextEncoder().encode(JSON.stringify(obj));
+  var data, cipher, serialized;
+  if (!(iv instanceof Uint8Array) || iv.length !== 12) {
+    throw new RangeError("AES-GCM IV must contain exactly 12 bytes");
+  }
+  serialized = JSON.stringify(obj);
+  data = new TextEncoder().encode(serialized);
+  if (data.byteLength > FaceCrypto.MAX_CIPHER_BYTES - 16) {
+    throw new RangeError("Encrypted payload exceeds the size limit");
+  }
   cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, key, data);
   return {
     iv: FaceCrypto.bytesToBase64(iv),
@@ -193,23 +221,48 @@ FaceCrypto.encryptJSON = async function (passphrase, obj, iterations) {
  * @returns {Promise<object>}
  */
 FaceCrypto.decryptJSON = async function (passphrase, envelope) {
-  var key;
+  var key, salt, iv, cipher, iterations;
+  var base64Pattern =
+    /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
   if (
     !envelope ||
     typeof envelope !== "object" ||
-    !envelope.salt ||
-    !envelope.iv ||
-    !envelope.cipher
+    envelope.alg !== "AES-GCM" ||
+    envelope.version !== FaceCrypto.VERSION ||
+    typeof envelope.salt !== "string" ||
+    typeof envelope.iv !== "string" ||
+    typeof envelope.cipher !== "string" ||
+    !base64Pattern.test(envelope.salt) ||
+    !base64Pattern.test(envelope.iv) ||
+    !base64Pattern.test(envelope.cipher) ||
+    envelope.cipher.length >
+      Math.ceil((FaceCrypto.MAX_CIPHER_BYTES * 4) / 3) + 4
   ) {
     throw new TypeError("Invalid encrypted record");
   }
-  key = await FaceCrypto.deriveKey(
-    passphrase,
-    FaceCrypto.base64ToBytes(envelope.salt),
-    envelope.kdf && envelope.kdf.iterations
+  if (
+    envelope.kdf &&
+    (envelope.kdf.name !== "PBKDF2" || envelope.kdf.hash !== "SHA-256")
+  ) {
+    throw new TypeError("Unsupported encrypted record KDF");
+  }
+  iterations =
+    envelope.kdf && envelope.kdf.iterations !== undefined
       ? envelope.kdf.iterations
-      : FaceCrypto.KDF_ITERATIONS,
-  );
+      : FaceCrypto.KDF_ITERATIONS;
+  salt = FaceCrypto.base64ToBytes(envelope.salt);
+  iv = FaceCrypto.base64ToBytes(envelope.iv);
+  cipher = FaceCrypto.base64ToBytes(envelope.cipher);
+  if (
+    salt.length < 16 ||
+    salt.length > 64 ||
+    iv.length !== 12 ||
+    cipher.length < 16 ||
+    cipher.length > FaceCrypto.MAX_CIPHER_BYTES
+  ) {
+    throw new RangeError("Encrypted record fields are outside supported limits");
+  }
+  key = await FaceCrypto.deriveKey(passphrase, salt, iterations);
   return FaceCrypto.decryptWithKey(key, envelope);
 };
 

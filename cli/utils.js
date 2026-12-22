@@ -140,8 +140,9 @@ function readFileBytes(filePath) {
 }
 
 /**
- * Read a file and return as ArrayBuffer
- * @param filePath
+ * Read a caller-selected input file as an ArrayBuffer.
+ * @param {string} filePath - Input path supplied by the CLI caller.
+ * @returns {ArrayBuffer} File contents as an ArrayBuffer.
  */
 function readFileArrayBuffer(filePath) {
   const buf = readFileBytes(filePath);
@@ -422,17 +423,97 @@ function readPdfText(filePath) {
 }
 
 /**
- * Write a text string to a file
- * @param filePath
- * @param content
+ * Persist output through a same-directory temporary file. By default, the
+ * destination is created atomically and existing files are never replaced.
+ * With force:true, the completed temporary file atomically replaces it.
+ * @param {string} filePath - Destination path.
+ * @param {string|Buffer|Uint8Array} content - Complete file contents.
+ * @param {{force?: boolean}} [options] - Explicit overwrite policy.
+ * @returns {string} Absolute output path.
  */
 function writeFileText(filePath, content) {
   return writeOutputFile(filePath, content, "utf-8");
 }
 
+/* eslint-enable security/detect-non-literal-fs-filename */
+
 /**
- * Get file info (name, size, type)
- * @param filePath
+ * Atomically commit a completed file produced by an external tool.
+ * The staging file must reside on the same filesystem as the destination.
+ * @param {string} stagedPath - Completed staging file.
+ * @param {string} filePath - Destination path.
+ * @param {{force?: boolean}} [options] - Explicit overwrite policy.
+ * @returns {string} Absolute destination path.
+ */
+// Staged and destination paths are explicit CLI paths; staging is verified as
+// a regular file on the destination filesystem before atomic publication.
+/* eslint-disable security/detect-non-literal-fs-filename -- Explicit CLI destination and validated staging paths are required here. */
+function commitFileAtomic(stagedPath, filePath, options) {
+  const opts = options || {};
+  const staged = path.resolve(stagedPath);
+  const destination = path.resolve(filePath);
+  if (staged === destination) {
+    throw new Error("Staging file and destination must be different paths");
+  }
+  const stagedStat = fs.lstatSync(staged);
+  if (!stagedStat.isFile() || stagedStat.isSymbolicLink()) {
+    throw new TypeError("Staging path must be a regular file");
+  }
+  const destinationDirectory = path.dirname(destination);
+  const stagedDirectory = path.dirname(staged);
+  const [stagedDirectoryStat, destinationDirectoryStat] = [
+    fs.statSync(stagedDirectory),
+    fs.statSync(destinationDirectory),
+  ];
+  if (stagedDirectoryStat.dev !== destinationDirectoryStat.dev) {
+    throw new Error("Staging file and destination must be on the same filesystem");
+  }
+  const stagedFd = fs.openSync(staged, "r+");
+  try {
+    fs.fsyncSync(stagedFd);
+  } finally {
+    fs.closeSync(stagedFd);
+  }
+  if (opts.force === true) {
+    fs.renameSync(staged, destination);
+  } else {
+    fs.linkSync(staged, destination);
+    try {
+      fs.unlinkSync(staged);
+    } catch {
+      // The committed destination is complete; caller cleanup may remove staging.
+    }
+  }
+  try {
+    const dirFd = fs.openSync(destinationDirectory, "r");
+    try {
+      fs.fsyncSync(dirFd);
+    } finally {
+      fs.closeSync(dirFd);
+    }
+  } catch {
+    // Directory fsync is not supported on every platform (notably Windows).
+  }
+  return destination;
+}
+
+/* eslint-enable security/detect-non-literal-fs-filename */
+
+/**
+ * Write a text string to a file
+ * @param {string} filePath - Destination path.
+ * @param {string} content - Text to write.
+ * @param {{force?: boolean}} [options] - Explicit overwrite policy.
+ * @returns {string} Absolute output path.
+ */
+function writeFileText(filePath, content, options) {
+  return writeFileAtomic(filePath, content, options);
+}
+
+/**
+ * Get file info (name, size, type).
+ * @param {string} filePath - Path to the input file.
+ * @returns {{name: string, size: number, type: string, ext: string}} File metadata.
  */
 function getFileInfo(filePath) {
   const absPath = path.resolve(filePath);
@@ -468,9 +549,31 @@ function getFileInfo(filePath) {
 }
 
 /**
- * Hash using Node.js crypto (replaces crypto.subtle for CLI)
- * @param algo
- * @param data
+ * Resolve a CLI output path, placing a conventional filename inside a directory.
+ * A missing destination is treated as a file path; other filesystem errors
+ * are propagated rather than silently converted into a fallback.
+ * @param {string} outputPath - User-selected output path.
+ * @param {string} defaultName - Filename to use when outputPath is a directory.
+ * @returns {Promise<string>} Absolute output file path.
+ */
+async function resolveOutputPath(outputPath, defaultName) {
+  const resolved = path.resolve(outputPath);
+  try {
+    // CLI output paths are explicit caller-selected filesystem destinations.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- This helper must inspect the selected output path.
+    const stat = await fs.promises.stat(resolved);
+    return stat.isDirectory() ? path.join(resolved, defaultName) : resolved;
+  } catch (error) {
+    if (error.code === "ENOENT") return resolved;
+    throw error;
+  }
+}
+
+/**
+ * Hash data using Node.js crypto (replaces crypto.subtle for CLI).
+ * @param {string} algo - Node.js crypto hash algorithm name.
+ * @param {Buffer|Uint8Array|string} data - Data to hash.
+ * @returns {string} Lowercase hexadecimal digest.
  */
 async function hashNode(algo, data) {
   const hash = crypto.createHash(algo).update(data).digest();
@@ -494,11 +597,13 @@ function loadImageData(filePath) {
 }
 
 /**
- * Save an ImageData to a PNG file
- * @param imageData
- * @param outputPath
+ * Save an ImageData object as a PNG file.
+ * @param {{width: number, height: number, data?: Uint8ClampedArray}} imageData - Canvas image data.
+ * @param {string} outputPath - Destination PNG path.
+ * @param {{force?: boolean}} [options] - Explicit overwrite policy.
+ * @returns {string} Absolute path of the saved PNG.
  */
-function saveImageData(imageData, outputPath) {
+function saveImageData(imageData, outputPath, options) {
   const { createCanvas } = require("canvas");
   const c = createCanvas(imageData.width, imageData.height);
   const ctx = c.getContext("2d");
@@ -508,8 +613,9 @@ function saveImageData(imageData, outputPath) {
 }
 
 /**
- * Format bytes to human-readable
- * @param bytes
+ * Format a byte count as a human-readable size.
+ * @param {number} bytes - Non-negative byte count.
+ * @returns {string} Formatted byte size.
  */
 function fmtSize(bytes) {
   if (bytes < 1024) return bytes + " B";
@@ -518,11 +624,13 @@ function fmtSize(bytes) {
 }
 
 /**
- * Output results — prints to console and optionally saves to file
- * @param text
- * @param opts
+ * Print results and optionally persist them to a file.
+ * @param {string|object} text - Result content to display and save.
+ * @param {{json?: boolean, output?: string, force?: boolean}} [opts] - Output options.
+ * @returns {void}
  */
 function outputResult(text, opts) {
+  opts = opts || {};
   if (opts.json) {
     console.log(text);
   } else {
@@ -532,6 +640,7 @@ function outputResult(text, opts) {
     writeOutputFile(
       opts.output,
       typeof text === "string" ? text : JSON.stringify(text, null, 2),
+      { force: opts.force === true },
     );
     console.log(`\nResults saved to: ${opts.output}`);
   }
@@ -962,8 +1071,11 @@ module.exports = {
   readFileText,
   readDocumentText,
   writeFileText,
+  writeFileAtomic,
+  commitFileAtomic,
   readFileArrayBuffer,
   getFileInfo,
+  resolveOutputPath,
   hashNode,
   loadImageData,
   saveImageData,

@@ -40,6 +40,47 @@ function _idb(request) {
 }
 
 /**
+ * Resolve only after an IndexedDB transaction commits; request success alone
+ * does not mean the enclosing transaction has committed.
+ * @param {IDBTransaction} tx
+ * @returns {Promise<void>}
+ */
+function _idbTransaction(tx) {
+  return new Promise(function (resolve, reject) {
+    tx.oncomplete = function () {
+      resolve();
+    };
+    tx.onerror = function () {
+      reject(tx.error || new Error("IndexedDB transaction failed"));
+    };
+    tx.onabort = function () {
+      reject(tx.error || new Error("IndexedDB transaction aborted"));
+    };
+  });
+}
+
+function _idbWrite(tx, request) {
+  return new Promise(function (resolve, reject) {
+    var result;
+    request.onsuccess = function () {
+      result = request.result;
+    };
+    request.onerror = function () {
+      reject(request.error || new Error("IndexedDB write request failed"));
+    };
+    tx.oncomplete = function () {
+      resolve(result);
+    };
+    tx.onerror = function () {
+      reject(tx.error || new Error("IndexedDB write transaction failed"));
+    };
+    tx.onabort = function () {
+      reject(tx.error || new Error("IndexedDB write transaction aborted"));
+    };
+  });
+}
+
+/**
  * @returns {Promise<void>}
  */
 IDBStore.prototype.open = async function () {
@@ -68,9 +109,8 @@ IDBStore.prototype.open = async function () {
  * @returns {Promise<number>}
  */
 IDBStore.prototype.add = async function (entry) {
-  var db = this._db;
-  var tx = db.transaction("faces", "readwrite");
-  return _idb(tx.objectStore("faces").add(entry));
+  var tx = this._db.transaction("faces", "readwrite");
+  return _idbWrite(tx, tx.objectStore("faces").add(entry));
 };
 
 /**
@@ -116,7 +156,7 @@ IDBStore.prototype.findByIndex = async function (indexName, value) {
  */
 IDBStore.prototype.put = async function (entry) {
   var tx = this._db.transaction("faces", "readwrite");
-  await _idb(tx.objectStore("faces").put(entry));
+  await _idbWrite(tx, tx.objectStore("faces").put(entry));
 };
 
 /**
@@ -125,7 +165,7 @@ IDBStore.prototype.put = async function (entry) {
  */
 IDBStore.prototype.remove = async function (id) {
   var tx = this._db.transaction("faces", "readwrite");
-  await _idb(tx.objectStore("faces").delete(id));
+  await _idbWrite(tx, tx.objectStore("faces").delete(id));
 };
 
 /**
@@ -139,9 +179,53 @@ IDBStore.prototype.count = async function () {
 /**
  * @returns {Promise<void>}
  */
-IDBStore.prototype.clear = async function () {
+IDBStore.prototype.addMany = async function (entries) {
   var tx = this._db.transaction("faces", "readwrite");
-  await _idb(tx.objectStore("faces").clear());
+  var store = tx.objectStore("faces");
+  entries.forEach(function (entry) {
+    store.add(entry);
+  });
+  await _idbTransaction(tx);
+};
+
+/**
+ * Replace all face rows in one transaction.
+ * @param {Array<object>} entries
+ * @returns {Promise<void>}
+ */
+IDBStore.prototype.replaceAll = async function (entries) {
+  var tx = this._db.transaction("faces", "readwrite");
+  var store = tx.objectStore("faces");
+  store.clear();
+  entries.forEach(function (entry) {
+    store.add(entry);
+  });
+  await _idbTransaction(tx);
+};
+
+/**
+ * Replace face rows and persist the passkey record in one transaction.
+ * @param {Array<object>} entries
+ * @param {string} key
+ * @param {*} value
+ * @returns {Promise<void>}
+ */
+IDBStore.prototype.replaceAllAndMeta = async function (entries, key, value) {
+  var tx = this._db.transaction(["faces", "meta"], "readwrite");
+  var store = tx.objectStore("faces");
+  store.clear();
+  entries.forEach(function (entry) {
+    store.add(entry);
+  });
+  tx.objectStore("meta").put({ key: key, value: value });
+  await _idbTransaction(tx);
+};
+
+IDBStore.prototype.clear = async function () {
+  var tx = this._db.transaction(["faces", "meta"], "readwrite");
+  tx.objectStore("faces").clear();
+  tx.objectStore("meta").clear();
+  await _idbTransaction(tx);
 };
 
 /**
@@ -151,7 +235,10 @@ IDBStore.prototype.clear = async function () {
  */
 IDBStore.prototype.putMeta = async function (key, value) {
   var tx = this._db.transaction("meta", "readwrite");
-  await _idb(tx.objectStore("meta").put({ key: key, value: value }));
+  await _idbWrite(
+    tx,
+    tx.objectStore("meta").put({ key: key, value: value }),
+  );
 };
 
 /**
@@ -164,13 +251,18 @@ IDBStore.prototype.getMeta = async function (key) {
   return row ? row.value : null;
 };
 
+IDBStore.prototype.getAllMeta = async function () {
+  var tx = this._db.transaction("meta", "readonly");
+  return _idb(tx.objectStore("meta").getAll());
+};
+
 /**
  * @param {string} key
  * @returns {Promise<void>}
  */
 IDBStore.prototype.removeMeta = async function (key) {
   var tx = this._db.transaction("meta", "readwrite");
-  await _idb(tx.objectStore("meta").delete(key));
+  await _idbWrite(tx, tx.objectStore("meta").delete(key));
 };
 
 // ─────────────────────────────────────
@@ -386,8 +478,22 @@ FaceRegistry.prototype.getSize = async function () {
  * @returns {Promise<void>}
  */
 FaceRegistry.prototype.clear = async function () {
-  await this.open();
-  await this._store.clear();
+  try {
+    await this.open();
+    await this._store.clear();
+    if ((await this._store.count()) !== 0) {
+      throw new Error("Face registry erase postcondition failed");
+    }
+    if (typeof this._store.getAllMeta === "function") {
+      if ((await this._store.getAllMeta()).length !== 0) {
+        throw new Error("Face registry metadata erase postcondition failed");
+      }
+    } else if (await this._store.getMeta("passkey")) {
+      throw new Error("Face registry metadata erase postcondition failed");
+    }
+  } finally {
+    this._vaultKey = null;
+  }
 };
 
 // ── Automatic PRF-based encryption (AES-GCM, key derived from WebAuthn PRF) ──
@@ -422,12 +528,12 @@ FaceRegistry.prototype.hasVaultKey = function () {
  */
 FaceRegistry.prototype._sealFace = async function (fields) {
   var payload, env;
+  if (!this._vaultKey) return fields;
   if (
-    !this._vaultKey ||
     typeof FaceWebauthn === "undefined" ||
     typeof FaceWebauthn.encryptJSON !== "function"
   ) {
-    return fields;
+    throw new TypeError("FaceWebauthn encryption is required when a vault key is set");
   }
   payload = {
     label: fields.label,
@@ -518,15 +624,22 @@ FaceRegistry.prototype._unsealEntry = async function (entry) {
  * @returns {Promise<number>}
  */
 FaceRegistry.prototype.sealAllPlaintext = async function () {
-  var all, i, e, sealed, n;
+  var all, staged, i, e, sealed, n;
   if (!this._vaultKey) return 0;
   await this.open();
   all = await this._store.getAll();
+  staged = [];
   n = 0;
   for (i = 0; i < all.length; i++) {
     e = all[i];
-    if (e.encrypted) continue;
-    if (e.descriptor === undefined && e.label === undefined) continue;
+    if (e.encrypted) {
+      staged.push(e);
+      continue;
+    }
+    if (e.descriptor === undefined && e.label === undefined) {
+      staged.push(e);
+      continue;
+    }
     sealed = await this._sealFace({
       id: e.id,
       label: e.label,
@@ -537,10 +650,131 @@ FaceRegistry.prototype.sealAllPlaintext = async function () {
       created: e.created,
       updated: e.updated,
     });
-    await this._store.put(sealed);
+    staged.push(sealed);
     n++;
   }
+  await this._store.replaceAll(staged);
   return n;
+};
+
+/**
+ * Confirm that every row is encrypted and that PRF ciphertext is decryptable
+ * with the current session key. PBKDF2 rows remain encrypted until unlocked.
+ * @returns {Promise<boolean>}
+ */
+FaceRegistry.prototype.verifyVaultProtection = async function () {
+  var all, i, entry, payload;
+  await this.open();
+  if (!this._vaultKey) return false;
+  if (
+    typeof FaceWebauthn === "undefined" ||
+    typeof FaceWebauthn.decryptJSON !== "function"
+  ) {
+    return false;
+  }
+  all = await this._store.getAll();
+  for (i = 0; i < all.length; i++) {
+    entry = all[i];
+    if (!entry.encrypted) return false;
+    if (entry.encrypted.kdf && entry.encrypted.kdf.name === "PRF") {
+      payload = await FaceWebauthn.decryptJSON(this._vaultKey, {
+        iv: entry.encrypted.iv,
+        ct: entry.encrypted.cipher,
+      });
+      if (!payload || typeof payload !== "object") return false;
+    } else if (
+      entry.encrypted.kdf &&
+      entry.encrypted.kdf.name !== "PBKDF2"
+    ) {
+      return false;
+    } else {
+      _validateBackupEnvelope(entry.encrypted);
+    }
+  }
+  return true;
+};
+
+/**
+ * Atomically bind a new PRF vault key to all stored templates and its passkey
+ * metadata. Existing PRF rows are authenticated with the proposed key before
+ * any mutation; a different key therefore cannot orphan the current registry.
+ * @param {CryptoKey} key
+ * @param {object} passkey
+ * @returns {Promise<number>} number of plaintext rows encrypted
+ */
+FaceRegistry.prototype.activateVaultKey = async function (key, passkey) {
+  var all, staged, oldKey, i, entry, payload, sealed, count;
+  if (!key || !passkey || typeof passkey !== "object") {
+    throw new TypeError("A vault key and passkey record are required");
+  }
+  if (
+    typeof FaceWebauthn === "undefined" ||
+    typeof FaceWebauthn.encryptJSON !== "function" ||
+    typeof FaceWebauthn.decryptJSON !== "function"
+  ) {
+    throw new TypeError("FaceWebauthn PRF encryption is unavailable");
+  }
+  await this.open();
+  all = await this._store.getAll();
+  oldKey = this._vaultKey;
+  this._vaultKey = key;
+  staged = [];
+  count = 0;
+  try {
+    for (i = 0; i < all.length; i++) {
+      entry = all[i];
+      if (entry.encrypted) {
+        if (entry.encrypted.kdf && entry.encrypted.kdf.name === "PRF") {
+          // Preflight existing records before replacing the credential metadata.
+          payload = await FaceWebauthn.decryptJSON(key, {
+            iv: entry.encrypted.iv,
+            ct: entry.encrypted.cipher,
+          });
+          if (!payload || typeof payload !== "object") {
+            throw new Error("Existing PRF template could not be authenticated");
+          }
+          staged.push(entry);
+        } else if (
+          !entry.encrypted.kdf ||
+          entry.encrypted.kdf.name === "PBKDF2"
+        ) {
+          _validateBackupEnvelope(entry.encrypted);
+          staged.push(entry);
+        } else {
+          throw new Error("Unsupported encrypted record blocks passkey rotation");
+        }
+        continue;
+      }
+      sealed = await this._sealFace({
+        id: entry.id,
+        label: entry.label,
+        descriptor: entry.descriptor,
+        metadata: entry.metadata,
+        embeddingVersion: entry.embeddingVersion,
+        did: entry.did,
+        created: entry.created,
+        updated: entry.updated,
+      });
+      payload = await FaceWebauthn.decryptJSON(key, {
+        iv: sealed.encrypted.iv,
+        ct: sealed.encrypted.cipher,
+      });
+      if (!payload || typeof payload !== "object") {
+        throw new Error("Newly encrypted template could not be authenticated");
+      }
+      staged.push(sealed);
+      count++;
+    }
+    if (typeof this._store.replaceAllAndMeta !== "function") {
+      throw new TypeError("Storage does not support atomic passkey activation");
+    }
+    await this._store.replaceAllAndMeta(staged, "passkey", passkey);
+    this._vaultKey = key;
+    return count;
+  } catch (error) {
+    this._vaultKey = oldKey || null;
+    throw error;
+  }
 };
 
 /**
@@ -594,7 +828,7 @@ function _descriptorToArray(d) {
  * @returns {Promise<number>} number of entries encrypted
  */
 FaceRegistry.prototype.lock = async function (passphrase) {
-  var all, i, e, envelope, locked, salt, key, iv;
+  var all, staged, i, e, envelope, locked, salt, key, iv, count;
   await this.open();
   if (
     typeof FaceCrypto === "undefined" ||
@@ -605,9 +839,14 @@ FaceRegistry.prototype.lock = async function (passphrase) {
   all = await this._store.getAll();
   salt = FaceCrypto.generateSalt(16);
   key = await FaceCrypto.deriveKey(passphrase, salt);
+  staged = [];
+  count = 0;
   for (i = 0; i < all.length; i++) {
     e = all[i];
-    if (e.encrypted) continue;
+    if (e.encrypted) {
+      staged.push(e);
+      continue;
+    }
     iv = FaceCrypto.generateSalt(12);
     envelope = await FaceCrypto.encryptWithKey(key, iv, {
       label: e.label,
@@ -634,11 +873,11 @@ FaceRegistry.prototype.lock = async function (passphrase) {
         cipher: envelope.cipher,
       },
     };
-    await this._store.put(locked);
+    staged.push(locked);
+    count++;
   }
-  return all.filter(function (e) {
-    return !e.encrypted;
-  }).length;
+  await this._store.replaceAll(staged);
+  return count;
 };
 
 /**
@@ -648,7 +887,7 @@ FaceRegistry.prototype.lock = async function (passphrase) {
  * @returns {Promise<number>} number of entries decrypted
  */
 FaceRegistry.prototype.unlock = async function (passphrase) {
-  var all, i, e, plain;
+  var all, staged, i, e, plain, count;
   await this.open();
   if (
     typeof FaceCrypto === "undefined" ||
@@ -657,11 +896,23 @@ FaceRegistry.prototype.unlock = async function (passphrase) {
     throw new TypeError("FaceCrypto must be loaded to unlock the registry");
   }
   all = await this._store.getAll();
+  staged = [];
+  count = 0;
   for (i = 0; i < all.length; i++) {
     e = all[i];
-    if (!e.encrypted) continue;
+    if (!e.encrypted) {
+      staged.push(e);
+      continue;
+    }
+    if (e.encrypted.kdf && e.encrypted.kdf.name === "PRF") {
+      staged.push(e);
+      continue;
+    }
+    if (e.encrypted.kdf && e.encrypted.kdf.name !== "PBKDF2") {
+      throw new Error("Unsupported encrypted record format");
+    }
     plain = await FaceCrypto.decryptJSON(passphrase, e.encrypted);
-    await this._store.put({
+    staged.push({
       id: e.id,
       label: plain.label !== undefined ? plain.label : e.label,
       descriptor: new Float32Array(plain.descriptor || []),
@@ -671,10 +922,10 @@ FaceRegistry.prototype.unlock = async function (passphrase) {
       created: e.created,
       updated: new Date(),
     });
+    count++;
   }
-  return all.filter(function (e) {
-    return !!e.encrypted;
-  }).length;
+  await this._store.replaceAll(staged);
+  return count;
 };
 
 /**
@@ -697,6 +948,176 @@ FaceRegistry.prototype.isLocked = async function () {
 
 // ── Backup / restore ──
 
+FaceRegistry.MAX_BACKUP_BYTES = 10 * 1024 * 1024;
+FaceRegistry.MAX_BACKUP_ENTRIES = 5000;
+FaceRegistry.MAX_DESCRIPTOR_DIMENSIONS = 4096;
+FaceRegistry.MAX_METADATA_BYTES = 16 * 1024;
+FaceRegistry.MAX_ENCRYPTED_BYTES = 2 * 1024 * 1024;
+
+function _backupByteLength(value) {
+  if (typeof TextEncoder !== "undefined") {
+    return new TextEncoder().encode(value).byteLength;
+  }
+  return value.length * 2;
+}
+
+function _backupDate(value, fieldName) {
+  var date;
+  if (value === undefined || value === null || value === "") return new Date();
+  date = value instanceof Date ? new Date(value.getTime()) : new Date(value);
+  if (!Number.isFinite(date.getTime())) {
+    throw new TypeError("Invalid backup " + fieldName + " timestamp");
+  }
+  return date;
+}
+
+function _backupPayload(payload, fallbackLabel) {
+  var label, descriptor, metadata, embeddingVersion, did, i, value, json;
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new TypeError("Invalid backup face payload");
+  }
+  label = payload.label === undefined ? fallbackLabel : payload.label;
+  if (typeof label !== "string" || label.length > 256) {
+    throw new RangeError("Backup face label exceeds supported limits");
+  }
+  descriptor = payload.descriptor === undefined ? [] : payload.descriptor;
+  if (
+    !Array.isArray(descriptor) &&
+    !(descriptor instanceof Float32Array)
+  ) {
+    throw new TypeError("Backup descriptor must be a numeric array");
+  }
+  if (descriptor.length > FaceRegistry.MAX_DESCRIPTOR_DIMENSIONS) {
+    throw new RangeError("Backup descriptor exceeds the dimension limit");
+  }
+  for (i = 0; i < descriptor.length; i++) {
+    value = descriptor[i];
+    if (
+      typeof value !== "number" ||
+      !Number.isFinite(value) ||
+      Math.abs(value) > 3.402823466e38
+    ) {
+      throw new TypeError("Backup descriptor contains a non-finite or out-of-range value");
+    }
+  }
+  metadata = payload.metadata === undefined ? null : payload.metadata;
+  if (metadata !== null) {
+    json = JSON.stringify(metadata);
+    if (
+      json === undefined ||
+      _backupByteLength(json) > FaceRegistry.MAX_METADATA_BYTES
+    ) {
+      throw new RangeError("Backup metadata exceeds the size limit");
+    }
+    metadata = JSON.parse(json);
+  }
+  embeddingVersion =
+    payload.embeddingVersion === undefined || payload.embeddingVersion === null
+      ? null
+      : payload.embeddingVersion;
+  if (
+    embeddingVersion !== null &&
+    (typeof embeddingVersion !== "string" || embeddingVersion.length > 128)
+  ) {
+    throw new RangeError("Backup embedding version is invalid");
+  }
+  did = payload.did === undefined || payload.did === null ? "" : payload.did;
+  if (typeof did !== "string" || did.length > 2048) {
+    throw new RangeError("Backup DID exceeds supported limits");
+  }
+  return {
+    label: label,
+    descriptor: Array.from(descriptor),
+    metadata: metadata,
+    embeddingVersion: embeddingVersion,
+    did: did,
+  };
+}
+
+function _backupBase64ToBytes(value) {
+  var normalized;
+  if (
+    typeof value !== "string" ||
+    !/^[A-Za-z0-9+/_-]*={0,2}$/.test(value) ||
+    value.length % 4 === 1 ||
+    (value.indexOf("=") !== -1 && value.length % 4 !== 0)
+  ) {
+    throw new TypeError("Invalid base64 backup field");
+  }
+  normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  normalized += "=".repeat((4 - (normalized.length % 4)) % 4);
+  return FaceCrypto.base64ToBytes(normalized);
+}
+
+function _validateBackupEnvelope(envelope) {
+  var iv, cipher, salt, kdf;
+  if (
+    !envelope ||
+    typeof envelope !== "object" ||
+    envelope.alg !== "AES-GCM" ||
+    envelope.version !== 1 ||
+    typeof envelope.iv !== "string" ||
+    typeof envelope.cipher !== "string" ||
+    envelope.cipher.length >
+      Math.ceil((FaceRegistry.MAX_ENCRYPTED_BYTES * 4) / 3) + 4
+  ) {
+    throw new TypeError("Invalid encrypted backup entry");
+  }
+  iv = _backupBase64ToBytes(envelope.iv);
+  cipher = _backupBase64ToBytes(envelope.cipher);
+  if (
+    iv.length !== 12 ||
+    cipher.length < 16 ||
+    cipher.length > FaceRegistry.MAX_ENCRYPTED_BYTES
+  ) {
+    throw new RangeError("Encrypted backup fields exceed supported limits");
+  }
+  kdf = envelope.kdf;
+  if (kdf && kdf.name === "PRF") return "PRF";
+  if (kdf && (kdf.name !== "PBKDF2" || kdf.hash !== "SHA-256")) {
+    throw new TypeError("Unsupported encrypted backup format");
+  }
+  if (
+    kdf &&
+    kdf.iterations !== undefined &&
+    (!Number.isSafeInteger(kdf.iterations) ||
+      kdf.iterations < FaceCrypto.MIN_KDF_ITERATIONS ||
+      kdf.iterations > FaceCrypto.MAX_KDF_ITERATIONS)
+  ) {
+    throw new RangeError("Backup PBKDF2 iteration count is outside supported limits");
+  }
+  if (typeof envelope.salt !== "string") {
+    throw new TypeError("Invalid encrypted backup salt");
+  }
+  salt = _backupBase64ToBytes(envelope.salt);
+  if (salt.length < 16 || salt.length > 64) {
+    throw new RangeError("Encrypted backup salt length is outside supported limits");
+  }
+  return "PBKDF2";
+}
+
+function _validateBackupDocument(backup) {
+  var serialized;
+  if (
+    !backup ||
+    backup.type !== "redoSan.faceRegistryBackup" ||
+    backup.version !== 1 ||
+    !Array.isArray(backup.entries)
+  ) {
+    throw new TypeError("Invalid backup file");
+  }
+  if (backup.entries.length > FaceRegistry.MAX_BACKUP_ENTRIES) {
+    throw new RangeError("Backup exceeds the 5000-entry limit");
+  }
+  serialized = JSON.stringify(backup);
+  if (
+    typeof serialized !== "string" ||
+    _backupByteLength(serialized) > FaceRegistry.MAX_BACKUP_BYTES
+  ) {
+    throw new RangeError("Backup exceeds the 10 MB maximum file size");
+  }
+}
+
 /**
  * Export the registry as a portable JSON object. With a passphrase every
  * entry is encrypted individually; without one, entries are exported as-is
@@ -704,8 +1125,12 @@ FaceRegistry.prototype.isLocked = async function () {
  * @param {string|null} [passphrase]
  * @returns {Promise<object>}
  */
-FaceRegistry.prototype.exportBackup = async function (passphrase) {
-  var all, i, e, out, salt, key, iv, envelope, payload;
+FaceRegistry.prototype.exportBackup = async function (passphrase, options) {
+  var all, i, e, out, salt, key, iv, envelope, payload, serialized;
+  options = options || {};
+  if (!passphrase && options.allowPlaintext !== true) {
+    throw new Error("Plaintext backup export requires explicit confirmation");
+  }
   await this.open();
   all = await this._store.getAll();
   out = {
@@ -719,21 +1144,21 @@ FaceRegistry.prototype.exportBackup = async function (passphrase) {
   for (i = 0; i < all.length; i++) {
     e = all[i];
     if (key) {
-      // Need the plaintext payload; decrypt if currently encrypted.
       if (e.encrypted) {
         if (e.encrypted.kdf && e.encrypted.kdf.name === "PRF") {
-          if (!this._vaultKey)
+          if (!this._vaultKey) {
             throw new Error(
               "Registry is locked — export requires the passkey session",
             );
+          }
           payload = await FaceWebauthn.decryptJSON(this._vaultKey, {
             iv: e.encrypted.iv,
             ct: e.encrypted.cipher,
           });
-        } else if (e.encrypted.kdf && e.encrypted.kdf.name === "PBKDF2") {
-          /* c8 ignore next 2 -- this branch only runs when a passphrase exists */
-          if (!passphrase)
-            throw new Error("Backup is encrypted — requires a passphrase");
+        } else if (
+          !e.encrypted.kdf ||
+          e.encrypted.kdf.name === "PBKDF2"
+        ) {
           payload = await FaceCrypto.decryptJSON(passphrase, e.encrypted);
         } else {
           throw new Error("Unsupported encryption on entry");
@@ -747,14 +1172,9 @@ FaceRegistry.prototype.exportBackup = async function (passphrase) {
           did: e.did || "",
         };
       }
+      payload = _backupPayload(payload, e.label || "Imported");
       iv = FaceCrypto.generateSalt(12);
-      envelope = await FaceCrypto.encryptWithKey(key, iv, {
-        label: payload.label,
-        descriptor: payload.descriptor || [],
-        metadata: payload.metadata || null,
-        embeddingVersion: payload.embeddingVersion || null,
-        did: payload.did || "",
-      });
+      envelope = await FaceCrypto.encryptWithKey(key, iv, payload);
       out.entries.push({
         id: e.id,
         created: e.created,
@@ -773,27 +1193,24 @@ FaceRegistry.prototype.exportBackup = async function (passphrase) {
         },
       });
     } else if (e.encrypted) {
-      // No passphrase: PRF ciphertext can stay encrypted, but a PBKDF2 entry
-      // cannot be exported without its passphrase.
       if (e.encrypted.kdf && e.encrypted.kdf.name === "PRF") {
         if (this._vaultKey) {
           payload = await FaceWebauthn.decryptJSON(this._vaultKey, {
             iv: e.encrypted.iv,
             ct: e.encrypted.cipher,
           });
+          payload = _backupPayload(payload, e.label || "Imported");
           out.entries.push({
-            id: e.id,
             label: payload.label,
-            descriptor: payload.descriptor || [],
-            metadata: payload.metadata || null,
-            embeddingVersion: payload.embeddingVersion || null,
-            did: payload.did || "",
+            descriptor: payload.descriptor,
+            metadata: payload.metadata,
+            embeddingVersion: payload.embeddingVersion,
+            did: payload.did,
             created: e.created,
             updated: e.updated,
           });
         } else {
           out.entries.push({
-            id: e.id,
             label: e.label,
             created: e.created,
             updated: e.updated,
@@ -804,24 +1221,35 @@ FaceRegistry.prototype.exportBackup = async function (passphrase) {
         throw new Error("Registry is locked — export requires a passphrase");
       }
     } else {
-      out.entries.push({
-        id: e.id,
+      payload = _backupPayload({
         label: e.label,
         descriptor: _descriptorToArray(e.descriptor),
         metadata: e.metadata || null,
         embeddingVersion: e.embeddingVersion || null,
         did: e.did || "",
+      }, "Imported");
+      out.entries.push({
+        label: payload.label,
+        descriptor: payload.descriptor,
+        metadata: payload.metadata,
+        embeddingVersion: payload.embeddingVersion,
+        did: payload.did,
         created: e.created,
         updated: e.updated,
       });
     }
   }
+  serialized = JSON.stringify(out);
+  if (_backupByteLength(serialized) > FaceRegistry.MAX_BACKUP_BYTES) {
+    throw new RangeError("Backup exceeds the 10 MB maximum file size");
+  }
   return out;
 };
 
 /**
- * Import a backup. `mode` "replace" clears the registry first; "merge" keeps
- * existing entries. Encrypted backups need the passphrase used on export.
+ * Import a backup only after every entry has been validated and decrypted.
+ * The final merge or replacement is committed as one storage transaction.
+ * PBKDF2 envelopes remain encrypted at rest until explicit unlock.
  * @param {object} backup
  * @param {string|null} [passphrase]
  * @param {string} [mode]
@@ -832,76 +1260,91 @@ FaceRegistry.prototype.importBackup = async function (
   passphrase,
   mode,
 ) {
-  var i, e, entries, plain, count, salt, key, iv;
+  var i, e, kind, plain, payload, staged, created, updated, count, sealed;
   await this.open();
-  if (
-    !backup ||
-    backup.type !== "redoSan.faceRegistryBackup" ||
-    !Array.isArray(backup.entries)
-  ) {
-    throw new TypeError("Invalid backup file");
+  _validateBackupDocument(backup);
+  if (mode === undefined || mode === null) mode = "merge";
+  if (mode !== "replace" && mode !== "merge") {
+    throw new TypeError("Unsupported backup import mode");
   }
-  if (mode !== "replace") mode = "merge";
-  if (mode === "replace") await this._store.clear();
-  entries = backup.entries;
+  if (backup.entries.some(function (entry) {
+    return !entry || typeof entry !== "object" || Array.isArray(entry);
+  })) {
+    throw new TypeError("Invalid backup entry");
+  }
+  staged = [];
   count = 0;
-  for (i = 0; i < entries.length; i++) {
-    e = entries[i];
+  for (i = 0; i < backup.entries.length; i++) {
+    e = backup.entries[i];
+    created = _backupDate(e.created, "created");
+    updated = _backupDate(e.updated, "updated");
     if (e.encrypted) {
-      if (e.encrypted.kdf && e.encrypted.kdf.name === "PRF") {
+      if (typeof FaceCrypto === "undefined") {
+        throw new TypeError("FaceCrypto must be loaded to import encrypted backups");
+      }
+      kind = _validateBackupEnvelope(e.encrypted);
+      if (kind === "PRF") {
         if (this._vaultKey) {
           plain = await FaceWebauthn.decryptJSON(this._vaultKey, {
             iv: e.encrypted.iv,
             ct: e.encrypted.cipher,
           });
-          await this._store.add(
-            await this._sealFace({
-              label: plain.label !== undefined ? plain.label : "Imported",
-              descriptor: new Float32Array(plain.descriptor || []),
-              metadata: plain.metadata || null,
-              embeddingVersion: plain.embeddingVersion || null,
-              did: plain.did || "",
-              created: new Date(e.created || Date.now()),
-              updated: new Date(),
-            }),
-          );
+          payload = _backupPayload(plain, e.label || "Imported");
+          sealed = await this._sealFace({
+            label: payload.label,
+            descriptor: new Float32Array(payload.descriptor),
+            metadata: payload.metadata,
+            embeddingVersion: payload.embeddingVersion,
+            did: payload.did,
+            created: created,
+            updated: updated,
+          });
+          staged.push(sealed);
         } else {
-          // No session vault key yet — keep the PRF ciphertext locked.
-          await this._store.add({
-            label: e.label !== undefined ? e.label : "Imported",
-            created: new Date(e.created || Date.now()),
-            updated: new Date(),
+          if (
+            e.label !== undefined &&
+            (typeof e.label !== "string" || e.label.length > 256)
+          ) {
+            throw new RangeError("Backup face label exceeds supported limits");
+          }
+          staged.push({
+            label: e.label || "Imported",
+            created: created,
+            updated: updated,
             encrypted: e.encrypted,
           });
         }
-        count++;
       } else {
-        if (!passphrase)
+        if (!passphrase) {
           throw new Error("Backup is encrypted — import requires a passphrase");
+        }
         plain = await FaceCrypto.decryptJSON(passphrase, e.encrypted);
-        await this._store.add({
-          label: plain.label !== undefined ? plain.label : "Imported",
-          descriptor: new Float32Array(plain.descriptor || []),
-          metadata: plain.metadata || null,
-          embeddingVersion: plain.embeddingVersion || null,
-          did: plain.did || "",
-          created: new Date(e.created || Date.now()),
-          updated: new Date(),
+        payload = _backupPayload(plain, e.label || "Imported");
+        staged.push({
+          label: payload.label,
+          created: created,
+          updated: updated,
+          encrypted: e.encrypted,
         });
-        count++;
       }
     } else {
-      await this._store.add({
-        label: e.label !== undefined ? e.label : "Imported",
-        descriptor: new Float32Array(e.descriptor || []),
-        metadata: e.metadata || null,
-        embeddingVersion: e.embeddingVersion || null,
-        did: e.did || "",
-        created: new Date(e.created || Date.now()),
-        updated: new Date(),
+      payload = _backupPayload(e, "Imported");
+      staged.push({
+        label: payload.label,
+        descriptor: new Float32Array(payload.descriptor),
+        metadata: payload.metadata,
+        embeddingVersion: payload.embeddingVersion,
+        did: payload.did,
+        created: created,
+        updated: updated,
       });
-      count++;
     }
+    count++;
+  }
+  if (mode === "replace") {
+    await this._store.replaceAll(staged);
+  } else {
+    await this._store.addMany(staged);
   }
   return count;
 };

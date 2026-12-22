@@ -63,8 +63,9 @@ describe("C2PA — getValidationHtml", () => {
   it("should render valid state badge", () => {
     const ms = mockManifestStore({ validation_state: "ok" });
     const html = getValidationHtml(ms);
-    assert.ok(html.includes("badge-success"));
+    assert.ok(html.includes("badge-muted"));
     assert.ok(html.includes("Valid"));
+    assert.ok(html.includes("not established as trusted"));
   });
 
   it("should render trusted state badge", () => {
@@ -121,14 +122,16 @@ describe("C2PA — getValidationHtml", () => {
     assert.ok(html.includes("c2pa.legacy"));
   });
 
-  it("should return badge-only html when no results or status", () => {
+  it("should explain an untrusted valid state without other validation results", () => {
     const ms = mockManifestStore({
       validation_results: {},
       validation_status: [],
     });
     const html = getValidationHtml(ms);
     assert.ok(html.startsWith("<span"));
-    assert.ok(html.endsWith("</span>"));
+    assert.ok(html.includes("badge-muted"));
+    assert.ok(html.includes("not established as trusted"));
+    assert.ok(html.endsWith("</p>"));
   });
 
   it("should handle validation_status as plain strings", () => {

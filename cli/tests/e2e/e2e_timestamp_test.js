@@ -47,29 +47,31 @@ describe("E2E — Timestamp", () => {
     await ctx.close();
   });
 
-  it("should have file input and create .ots button", async () => {
+  it("should load the bundled OpenTimestamps client before the timestamp UI", async () => {
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
     page.setDefaultTimeout(60000);
     await page.goto(BASE, { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(2000);
     await navTo(page, "timestamp");
-    await page.waitForTimeout(1000);
+    await page.waitForFunction(
+      () =>
+        !!window.OpenTimestamps &&
+        !!window.OpenTimestamps.DetachedTimestampFile &&
+        !!window.OpenTimestamps.verify,
+    );
     const hasFile = await page.evaluate(
       () => !!document.getElementById("ts-create-file"),
     );
-    const hasBtn = await page.evaluate(
-      () => !!document.getElementById("ts-create-btn"),
-    );
-    assert.ok(hasFile, "File input exists");
-    assert.ok(hasBtn, "Create .ots button exists");
+    assert.ok(hasFile, "Timestamp file input exists");
     await ctx.close();
   });
 
-  it("should create an .ots timestamp and show result", async () => {
+  it("must not download a pseudo-proof when all calendar aggregators are unreachable", async () => {
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
     page.setDefaultTimeout(60000);
+    await page.route("**/digest", (route) => route.abort());
     await page.goto(BASE, { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(2000);
     await navTo(page, "timestamp");
@@ -79,29 +81,24 @@ describe("E2E — Timestamp", () => {
       { name: "test.txt", mimeType: "text/plain", buffer: TXT_BUF },
     ]);
     await page.waitForTimeout(500);
-
     await page.evaluate(() => document.getElementById("ts-create-btn").click());
     await page.waitForSelector("#ts-result", {
       state: "visible",
       timeout: 30000,
     });
-    await page.waitForTimeout(1000);
-
     const outputText = await page.evaluate(() => {
       const el = document.getElementById("ts-output");
       return el ? el.textContent : "";
     });
-    assert.ok(outputText.length > 0, "Result should have text");
     assert.ok(
-      outputText.includes("SHA-256"),
-      "Should show SHA-256 hash. Got: " + outputText.substring(0, 100),
+      outputText.includes("No OpenTimestamps calendar returned a valid commitment"),
+      "The UI must explain that no valid proof was created: " + outputText,
     );
-
     const hasDlLink = await page.evaluate(() => {
       const dl = document.getElementById("ts-download");
       return dl && dl.querySelector("a") !== null;
     });
-    assert.ok(hasDlLink, "Download link should appear");
+    assert.equal(hasDlLink, false, "No invalid .ots download may be offered");
     await ctx.close();
   });
 

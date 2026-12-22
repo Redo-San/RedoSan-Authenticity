@@ -287,3 +287,62 @@ describe("C2PA — getSignatureInfoHtml", () => {
     assert.ok(html.includes("Signed:"));
   });
 });
+
+
+describe("C2PA — validation state semantics", () => {
+  it("requires signer trust and post-read verification", () => {
+    assert.deepEqual(C2PA_READER_SETTINGS, {
+      verify: { verifyTrust: true, verifyAfterReading: true },
+    });
+  });
+
+  it("creates readers with trust and post-read verification enabled", async () => {
+    let receivedOptions;
+    const expectedReader = { marker: "reader" };
+    const c2pa = {
+      reader: {
+        fromBlob: async (mimeType, file, options) => {
+          receivedOptions = { mimeType, file, options };
+          return expectedReader;
+        },
+      },
+    };
+    const file = { type: "image/png" };
+    const reader = await createVerifiedC2paReader(
+      c2pa,
+      file,
+      "reader timeout",
+    );
+    assert.equal(reader, expectedReader);
+    assert.equal(receivedOptions.mimeType, "image/png");
+    assert.deepEqual(receivedOptions.options, {
+      verify: { verifyTrust: true, verifyAfterReading: true },
+    });
+  });
+
+  it("does not present a merely valid manifest as trusted", () => {
+    const html = getValidationHtml({ validation_state: "Valid" });
+    assert.match(html, /badge-muted/);
+    assert.match(html, /not established as trusted/);
+    assert.doesNotMatch(html, /badge-success/);
+  });
+
+  it("normalizes the legacy ok state to a non-trusted Valid state", () => {
+    const html = getValidationHtml({ validation_state: "ok" });
+    assert.match(html, /badge-muted/);
+    assert.match(html, />Valid</);
+    assert.match(html, /not established as trusted/);
+  });
+
+  it("reserves the success badge for a trusted signer", () => {
+    const html = getValidationHtml({ validation_state: "Trusted" });
+    assert.match(html, /badge-success/);
+    assert.match(html, /chains to a trusted authority/);
+  });
+
+  it("marks an invalid manifest as a warning", () => {
+    const html = getValidationHtml({ validation_state: "Invalid" });
+    assert.match(html, /badge-warning/);
+    assert.match(html, /failed validation/);
+  });
+});

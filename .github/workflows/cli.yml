@@ -41,4 +41,4 @@ jobs:
           PUPPETEER_SKIP_DOWNLOAD: "true"
         run: npx -y npm@12.2.2 ci
       - name: Run CLI suite
-        run: npm run test:cli
+        run: npm run test:cli && npm run test:voice

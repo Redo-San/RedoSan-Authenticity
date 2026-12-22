@@ -585,7 +585,7 @@ async function runDocumentWatermark(action, opts) {
     var outPath = opts.output
       ? resolveOutputPath(opts.output)
       : inputPath + ".watermarked.txt";
-    writeFileText(outPath, watermarked);
+    writeFileText(outPath, watermarked, opts);
     console.log("Watermarked text saved to: " + outPath);
   } else {
     var msg =
