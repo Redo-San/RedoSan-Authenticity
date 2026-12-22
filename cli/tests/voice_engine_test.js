@@ -22,6 +22,9 @@ vm.runInThisContext(modSrc, {
 const VoiceEngine = globalThis.VoiceEngine;
 if (!globalThis.crypto) globalThis.crypto = require("node:crypto").webcrypto;
 const RealVoiceTemplateProtection = require("../../Voice_Biometric/voice_template_protection.js");
+// Keep the real module available to integration tests without changing the
+// global fallback used by unrelated VoiceEngine constructor tests.
+delete globalThis.VoiceTemplateProtection;
 
 const SAMPLE_RATE = 16000;
 
@@ -534,6 +537,7 @@ describe("VoiceEngine — register (enrollment pipeline)", () => {
     const e = new VoiceEngine({
       vad: fakeVAD(0.95),
       embedder: fakeEmbedder(0.5),
+      templateSecretProvider: async () => "test-secret",
       templateProtection,
       standards,
       registry,

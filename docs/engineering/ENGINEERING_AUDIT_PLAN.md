@@ -647,3 +647,6 @@ Before ending or pausing any session:
 - The dedicated CLI/Voice workflow was first wired to run test:voice. This follow-up now includes the VoiceEngine implementation and real asynchronous integration tests in the same branch state, so the workflow validates the actual fix rather than only the existing test suite.
 - Registration and verification now await template-secret resolution and template generation. The missing-provider test confirms no registry write occurs when a stable secret cannot be obtained.
 - Validation: pending the new head's Node 24/26 CLI + Voice workflow run.
+
+
+- First Voice suite run on Node 24 exposed two test-fixture issues: one older registration fixture constructed its template-protection object through a local variable and therefore did not receive the explicit test provider; requiring the real module also populated the global fallback and invalidated the explicit-null test. Added the missing provider and isolated the real module from the global fallback. The implementation remains unchanged; rerun required.
