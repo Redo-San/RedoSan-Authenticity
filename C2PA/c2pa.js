@@ -21,6 +21,30 @@ const WASM_SRC =
 const EXPECTED_WASM_HASH =
   "640d8e02f9d6d8e2c919f3795126d049c4800ce2e71611322ae352a9e075c9ea";
 
+// A C2PA read is not considered verified unless content integrity and signer trust are checked.
+const C2PA_READER_SETTINGS = Object.freeze({
+  verify: Object.freeze({ verifyTrust: true, verifyAfterReading: true }),
+});
+
+/**
+ * Create a C2PA reader with the required integrity and signer-trust checks.
+ * @param {object} c2pa Initialized C2PA SDK instance.
+ * @param {File} file Asset to inspect.
+ * @param {string} timeoutMessage Operation timeout message.
+ * @returns {Promise<object>} Validating C2PA reader.
+ */
+async function createVerifiedC2paReader(c2pa, file, timeoutMessage) {
+  return withTimeout(
+    c2pa.reader.fromBlob(
+      file.type || "image/jpeg",
+      file,
+      C2PA_READER_SETTINGS,
+    ),
+    15_000,
+    timeoutMessage,
+  );
+}
+
 var C2PA_PRIVATE_KEY = `-----BEGIN PRIVATE KEY-----
 MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgfNJBsaRLSeHizv0m
 GL+gcn78QmtfLSm+n+qG9veC2W2hRANCAAQPaL6RkAkYkKU4+IryBSYxJM3h77sF
@@ -565,20 +589,40 @@ function getValidationHtml(manifestStore) {
   const status = manifestStore.validation_status || [];
   const results = manifestStore.validation_results;
 
+  const normalizedState = state === "ok" ? "Valid" : state;
   const stateLabel =
-    state === "ok"
+    normalizedState === "Valid"
       ? __("c2pa.valid", "Valid")
-      : state === "Trusted"
+      : normalizedState === "Trusted"
         ? __("c2pa.trusted", "Trusted")
-        : state || __("c2pa.unknown", "Unknown");
+        : normalizedState || __("c2pa.unknown", "Unknown");
   const badgeClass =
-    state === "ok" || state === "Trusted"
+    normalizedState === "Trusted"
       ? "badge-success"
-      : state === "warning"
+      : normalizedState === "Invalid" || normalizedState === "warning"
         ? "badge-warning"
         : "badge-muted";
+  const stateExplanation =
+    normalizedState === "Valid"
+      ? __(
+          "c2pa.valid_untrusted",
+          "Cryptographic integrity checks passed, but the signer certificate was not established as trusted.",
+        )
+      : normalizedState === "Trusted"
+        ? __(
+            "c2pa.trusted_desc",
+            "Cryptographic integrity checks passed and the signer certificate chains to a trusted authority.",
+          )
+        : normalizedState === "Invalid"
+          ? __("c2pa.invalid_desc", "The manifest failed validation.")
+          : "";
 
   let html = `<span class="badge ${badgeClass}">${escHtml(stateLabel)}</span>`;
+  if (stateExplanation) {
+    html += `<p class="c2pa-validation-explanation">${escHtml(
+      stateExplanation,
+    )}</p>`;
+  }
 
   // Validation results (structured format with success/warning/failure)
   const vr = results || {};
@@ -642,13 +686,7 @@ window.handleC2paRead = async function () {
     let reader, manifestStore;
 
     try {
-      reader = await withTimeout(
-        c2pa.reader.fromBlob(file.type || "image/jpeg", file, {
-          verify: { verifyTrust: false, verifyAfterReading: false },
-        }),
-        15_000,
-        "Reader timed out",
-      );
+      reader = await createVerifiedC2paReader(c2pa, file, "Reader timed out");
       if (reader) {
         manifestStore = await withTimeout(
           reader.manifestStore(),
@@ -656,7 +694,6 @@ window.handleC2paRead = async function () {
           "Manifest read timed out",
         );
         await reader.free();
-        manifestStore.__testCert = true;
       }
     } catch (error) {
       if (reader) {
@@ -716,10 +753,6 @@ window.handleC2paRead = async function () {
 
     let html = "";
 
-    if (manifestStore.__testCert) {
-      html +=
-        '<div class="c2pa-section" style="background:#fff3cd;border:1px solid #ffc107;border-radius:var(--radius);padding:12px;margin-bottom:12px;color:#000"><strong>⚠️ Test Certificate</strong><p style="margin:4px 0 0;font-size:0.85rem;color:#000">This file was signed with a test certificate. The signature chain could not be verified against a trusted root CA. The manifest data is displayed below but should not be considered authenticated for production use.</p></div>';
-    }
 
     html += `<div class="c2pa-section"><h3>Validation</h3>${getValidationHtml(
       manifestStore,
@@ -1684,11 +1717,9 @@ window.handleC2paVerify = async function () {
 
   try {
     const c2pa = await getC2pa();
-    const reader = await withTimeout(
-      c2pa.reader.fromBlob(file.type || "image/jpeg", file, {
-        verify: { verifyTrust: false, verifyAfterReading: false },
-      }),
-      15_000,
+    const reader = await createVerifiedC2paReader(
+      c2pa,
+      file,
       "Reader timed out — file may be too large",
     );
 

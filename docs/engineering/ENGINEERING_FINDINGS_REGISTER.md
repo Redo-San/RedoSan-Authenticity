@@ -25,12 +25,12 @@
 ### F-002 — C2PA reader disables trust and post-read verification while UI presents positive status
 
 - **Priority:** High; **confidence:** High.
-- **Affected path:** `C2PA/c2pa.js` (reader call sites around lines 647 and 1689, subject to line drift).
-- **Evidence:** Reader options set `verifyTrust: false` and `verifyAfterReading: false`; the UI maps `validation_state === "ok"` to a positive “Verified” label.
-- **Impact:** Users may interpret a structural/read result as a trusted, validated provenance statement. C2PA distinguishes well-formed, valid, and trusted manifests; trust in a signer is a separate decision from parsing or signature presence.
-- **Recommended direction:** Define explicit states and wording for manifest presence, structural validity, signature/content-binding validity, credential trust, and provenance assertions. Enable standards-compliant verification with an intentional trust-anchor/offline policy; do not merely flip flags without testing all expected inputs.
-- **References:** C2PA 2.5 validator flow and validation states: <https://spec.c2pa.org/specifications/specifications/2.5/specs/C2PA_Specification> ; current c2pa-python verify settings note that disabling trust verification makes verification non-compliant: <https://github.com/contentauth/c2pa-python/blob/main/docs/context-settings.md>
-- **Validation:** Static options/UI inspection PASS; signed fixture matrix and trust-list integration NOT RUN.
+- **Affected path:** C2PA/c2pa.js (browser read and verify handlers).
+- **Evidence:** Both Reader call sites previously set verifyTrust:false and verifyAfterReading:false. The C2PA settings reference states that trust verification is required by the specification; disabling verifyAfterReading risks reading an invalid manifest. The UI previously gave both legacy "ok" and Trusted states a success badge, conflating cryptographic validity with signer trust.
+- **Remediation implemented on the audit branch:** Both Reader paths now share an immutable policy with verifyTrust:true and verifyAfterReading:true. Only Trusted receives a success badge. Valid (and legacy "ok") is neutral and explicitly communicates that integrity checks passed but signer trust was not established; Invalid is shown as a warning. Removed the unconditional __testCert marker and its warning block; the previous read handler set it for every manifest, so it was not a reliable certificate indicator.
+- **Residual:** The bundled test signer is intentionally not a production trust anchor; its expected Valid-versus-Trusted result must be confirmed in a browser integration fixture using the pinned c2pa-web 0.8.1 runtime. The default trust-list configuration and offline behavior still need acceptance testing.
+- **References:** C2PA Settings reference: https://opensource.contentauthenticity.org/docs/manifest/json-ref/settings-schema/ ; ValidationState definitions: https://docs.rs/c2pa/latest/c2pa/validation_results/enum.ValidationState.html
+- **Validation:** Regression tests added for required settings and Valid/Trusted/Invalid UI semantics; execution pending GitHub Actions. Browser integration with trusted and untrusted certificate fixtures remains NOT RUN.
 
 ### F-003 — CLI C2PA output appears to be a proprietary JSON signature container, not a C2PA Manifest Store
 

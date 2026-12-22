@@ -594,3 +594,13 @@ Before ending or pausing any session:
 - Added tests for Ed25519/P-256 multicodec payloads, encryption/decryption and authentication failure, bounded KDF parameters, plaintext-key absence, POSIX file mode, legacy rejection, and an Ed25519 signing/verification round trip.
 - Local test execution: NOT RUN in this remote GitHub editing session. Required validation: npm run test:core, CLI suite on Node 24/26, ESLint/Prettier/CSpell, CodeQL, and full CI on the consolidated commit. Windows ACL behavior and independent did:key resolver interoperability remain NOT RUN.
 - Next action: inspect the updated DID command and tests on the new head, then use fresh GitHub Actions results to resolve any failures before moving to the next critical finding.
+
+
+### 2026-12-23 — C2PA reader verification and trust-state semantics
+
+- Replaced both browser Reader call-site overrides that disabled verifyTrust and verifyAfterReading with a single createVerifiedC2paReader() helper using one immutable policy that explicitly enables both checks. Added a direct regression test for the helper's effective settings. The official C2PA settings reference states that trust verification is required by the specification and that disabling post-read verification risks reading an invalid manifest.
+- Removed the unconditional __testCert marker and its warning block. The old read handler marked every manifest as a test certificate, so the warning was not certificate-specific; the Valid/Trusted validation explanation now carries the actual trust result.
+- Corrected validation presentation: only Trusted receives a success badge. Valid (including the legacy "ok" spelling) is neutral and explicitly says cryptographic integrity passed but signer trust was not established. Invalid is presented as a warning. This keeps signature/content integrity separate from certificate trust.
+- Added regression tests for the shared verification settings and Valid/Trusted/Invalid display semantics.
+- External reference: https://opensource.contentauthenticity.org/docs/manifest/json-ref/settings-schema/ (verify_trust is required; verify_after_reading defaults true and disabling it risks reading an invalid manifest).
+- Validation: NOT RUN locally; require C2PA advanced tests, browser tests, ESLint/Prettier, and GitHub Actions on the consolidated commit. Trust-list behavior with the bundled test certificate remains to be confirmed in a browser integration fixture.
