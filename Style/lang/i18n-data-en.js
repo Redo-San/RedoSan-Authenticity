@@ -322,6 +322,7 @@ window.__I18N_DATA.en = {
   "cert.user_info_label": "Your Information *",
   "cert.social_label": "Social Links (optional)",
   "cert.music_label": "Music Links (optional)",
+  "cert.music_links_checkbox": "Add music platform links",
   "cert.results_label": "Tool Results (upload from other sections)",
   "cert.wm_label": "Watermark result file",
   "cert.pi_label": "Pixel injection result file",
