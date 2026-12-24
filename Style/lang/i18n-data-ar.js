@@ -316,6 +316,7 @@ window.__I18N_DATA.ar = {
   "cert.user_info_label": "المعلومات الخاصة بك *",
   "cert.social_label": "الروابط الاجتماعية (اختياري)",
   "cert.music_label": "روابط الموسيقى (اختياري)",
+  "cert.music_links_checkbox": "إضافة روابط منصات الموسيقى",
   "cert.results_label": "نتائج الأداة (تحميل من أقسام أخرى)",
   "cert.wm_label": "ملف نتيجة العلامة المائية",
   "cert.pi_label": "ملف نتيجة حقن البكسل",
