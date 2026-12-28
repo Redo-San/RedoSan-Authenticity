@@ -219,7 +219,7 @@
     "@commitlint/cli": "^21.2.3",
     "@commitlint/config-conventional": "^21.2.2",
     "@eslint/js": "^10.0.1",
-    "@lhci/cli": "^0.16.1",
+    "@lhci/cli": "^0.17.0",
     "@noble/hashes": "^2.4.0",
     "@size-limit/preset-small-lib": "^14.0.0",
     "@stryker-mutator/core": "^10.0.0",
