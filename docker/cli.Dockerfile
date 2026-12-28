@@ -5,7 +5,7 @@
 #   docker run --rm -v "$PWD:/work" -w /work \
 #     ghcr.io/redo-san/redosan-authenticity-cli:latest fingerprint --help
 
-FROM node:26-slim@sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc AS build
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
 
 # `npm ci` runs the `prepare` (husky) lifecycle script; HUSKY=0 skips it.
 ENV HUSKY=0
@@ -34,7 +34,7 @@ COPY Watermark Audio_Watermark Pixel_Injection Document_Watermark Fingerprint \
      ID_Forge Converter vendor ./
 COPY cli ./cli
 
-FROM node:26-slim@sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 
 # Runtime shared libraries for canvas (incl. fontconfig + a font: text
 # watermarks render through pango, which needs at least one system font).
