@@ -45,20 +45,26 @@ categories:
     when:
       - labels:
           - "dependencies"
+  - type: "version-resolver"
+    semver-increment: "major"
+    when:
+      - labels:
+          - "major"
+  - type: "version-resolver"
+    semver-increment: "minor"
+    when:
+      - labels:
+          - "minor"
+  - type: "version-resolver"
+    semver-increment: "patch"
+    when:
+      - labels:
+          - "patch"
+  - type: "version-resolver"
+    semver-increment: "patch"
 
-change-template: "- $TITLE (#$NUMBER) @$AUTHOR"
+change-template: "- $CHANGE_TITLE ($CHANGE_REFERENCE) $CHANGE_AUTHORS"
 change-title-escapes: '\<*_&'
-version-resolver:
-  major:
-    labels:
-      - "major"
-  minor:
-    labels:
-      - "minor"
-  patch:
-    labels:
-      - "patch"
-  default: patch
 template: |
   ## What's Changed
 
