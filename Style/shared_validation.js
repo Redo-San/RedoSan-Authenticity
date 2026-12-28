@@ -86,6 +86,16 @@ function isDangerousFile(file) {
   return false;
 }
 
+function isRiffForm(buf, form) {
+  if (buf.length < 12) return false;
+  if (buf[0] !== 0x52 || buf[1] !== 0x49 || buf[2] !== 0x46 || buf[3] !== 0x46)
+    return false;
+  for (let i = 0; i < 4; i++) {
+    if (buf[8 + i] !== form.charCodeAt(i)) return false;
+  }
+  return true;
+}
+
 var MAGIC_BYTES = {
   "image/png": [[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]],
   "image/jpeg": [[0xff, 0xd8, 0xff]],
@@ -94,21 +104,7 @@ var MAGIC_BYTES = {
     [0x47, 0x49, 0x46, 0x38, 0x37, 0x61],
   ],
   "image/webp": function (buf) {
-    if (
-      buf[0] !== 0x52 ||
-      buf[1] !== 0x49 ||
-      buf[2] !== 0x46 ||
-      buf[3] !== 0x46
-    )
-      return false;
-    if (
-      buf[8] !== 0x57 ||
-      buf[9] !== 0x45 ||
-      buf[10] !== 0x42 ||
-      buf[11] !== 0x50
-    )
-      return false;
-    return true;
+    return isRiffForm(buf, "WEBP");
   },
   "image/bmp": [[0x42, 0x4d]],
   "image/tiff": [
@@ -127,21 +123,7 @@ var MAGIC_BYTES = {
     [0xff, 0xf2],
   ],
   "audio/wav": function (buf) {
-    if (
-      buf[0] !== 0x52 ||
-      buf[1] !== 0x49 ||
-      buf[2] !== 0x46 ||
-      buf[3] !== 0x46
-    )
-      return false;
-    if (
-      buf[8] !== 0x57 ||
-      buf[9] !== 0x41 ||
-      buf[10] !== 0x56 ||
-      buf[11] !== 0x45
-    )
-      return false;
-    return true;
+    return isRiffForm(buf, "WAVE");
   },
   "audio/flac": [[0x66, 0x4c, 0x61, 0x43]],
   "audio/ogg": [[0x4f, 0x67, 0x67, 0x53]],
@@ -157,21 +139,7 @@ var MAGIC_BYTES = {
   },
   "video/webm": [[0x1a, 0x45, 0xdf, 0xa3]],
   "video/avi": function (buf) {
-    if (
-      buf[0] !== 0x52 ||
-      buf[1] !== 0x49 ||
-      buf[2] !== 0x46 ||
-      buf[3] !== 0x46
-    )
-      return false;
-    if (
-      buf[8] !== 0x41 ||
-      buf[9] !== 0x56 ||
-      buf[10] !== 0x49 ||
-      buf[11] !== 0x20
-    )
-      return false;
-    return true;
+    return isRiffForm(buf, "AVI ");
   },
 };
 
